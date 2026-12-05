@@ -14,11 +14,15 @@ htmlcov/
 
 # Node.js
 node_modules/
+package-lock.json
 npm-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 playwright-report/
 test-results/
+frontend/tests/debug.log
+frontend/dist/
+*.tsbuildinfo
 
 # Entorno
 .env
@@ -28,6 +32,8 @@ test-results/
 # AWS SAM
 .aws-sam/
 samconfig.toml
+# Archivo temporal generado desde uv.lock para empaquetar con SAM.
+backend/requirements.txt
 
 # Editores y sistema operativo
 .vscode/
@@ -38,14 +44,11 @@ Thumbs.db
 # Copia temporal usada durante la integración de la rama
 .foundation_backup/
 
-# Configuración privada del entorno de desarrollo.
-# Estas rutas no forman parte del producto y no deben publicarse.
-AGENTS.md
-AGENTS.local.md
-CLAUDE.md
-CLAUDE.local.md
-.agents/
-.dsh/
-.claude/
-.cursor/
-.github/copilot-instructions.md
+# Configuración privada del entorno.
+# Las exclusiones locales están en .git/info/exclude y no se publican.
+
+# Store local de pnpm
+.pnpm-store/
+
+# Caché de Vite
+frontend/.vite/

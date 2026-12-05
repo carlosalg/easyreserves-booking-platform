@@ -1,6 +1,7 @@
 from fastapi import HTTPException
 
 from app.repositories import bookings_repo, events_repo, users_repo
+from app.services.events import event_view
 
 
 def public_profile(user_id: str) -> dict:
@@ -21,7 +22,7 @@ def public_profile(user_id: str) -> dict:
     )
     profile = {key: user.get(key) for key in public_fields}
     profile["events"] = [
-        event
+        event_view(event)
         for event in events_repo.all()
         if event["company_id"] == user_id and event["status"] == "PUBLISHED"
     ]

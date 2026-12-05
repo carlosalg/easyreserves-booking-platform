@@ -1,6 +1,20 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class UserUpdate(BaseModel):
+    """Campos editables del perfil.
+
+    No incluye correo, documento, dirección ni rol: cambiarlos exige un flujo de
+    verificación que este prototipo no tiene.
+    """
+
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    bio: str | None = Field(default=None, max_length=1200)
+    avatar: str | None = Field(default=None, max_length=500)
+    zone: str | None = Field(default=None, max_length=120)
+    show_activity: bool | None = None
 
 
 class UserIn(BaseModel):

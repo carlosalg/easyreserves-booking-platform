@@ -2,9 +2,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from app import main
-from app.repositories import bookings_repo, events_repo, ledger_repo, users_repo
+from app.repositories import (
+    bookings_repo,
+    events_repo,
+    favorites_repo,
+    ledger_repo,
+    reviews_repo,
+    users_repo,
+)
 from app.schemas.bookings import BookingIn
 from app.schemas.events import EventIn
 from app.schemas.users import UserIn
@@ -21,6 +29,8 @@ def reset_state():
     events_repo.clear()
     bookings_repo.clear()
     ledger_repo.clear()
+    reviews_repo.clear()
+    favorites_repo.clear()
 
 
 def company():
@@ -227,3 +237,165 @@ def test_recommendations_prefer_known_categories_and_skip_booked_events():
 def test_lambda_handler_is_exposed_when_mangum_is_installed():
     pytest.importorskip("mangum")
     assert callable(main.handler)
+
+
+def test_cors_allows_the_local_frontend():
+    api = TestClient(main.app)
+    response = api.options(
+        "/events",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_user_registration_response_hides_private_fields():
+    api = TestClient(main.app)
+    response = api.post(
+        "/users",
+        json={
+            "name": "Cuenta Privada",
+            "email": "privada@example.com",
+            "role": "CLIENT",
+            "country": "Colombia",
+            "department": "Valle del Cauca",
+            "city": "Cali",
+            "address": "Calle privada 123",
+            "document_number": "99887766",
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"]
+    for key in ("address", "document_number", "document_type"):
+        assert key not in payload
+
+    account = api.get(f"/users/{payload['id']}").json()
+    assert account["email"] == "privada@example.com"
+    assert "address" not in account
+
+
+def test_account_update_only_changes_allowed_fields():
+    customer = client()
+    api = TestClient(main.app)
+    response = api.patch(
+        f"/users/{customer['id']}",
+        json={"name": "Cliente Editado", "bio": "Nueva biografía", "role": "COMPANY"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["name"] == "Cliente Editado"
+    assert payload["bio"] == "Nueva biografía"
+    assert payload["role"] == "CLIENT"
+
+
+def test_client_booking_list_and_ticket_include_event_context():
+    co, customer = company(), client()
+    event = make_event(co, title="Noche de jazz", city="Cali")
+    booking = book(event, customer, 2, "PAREJA")
+    api = TestClient(main.app)
+
+    bookings = api.get(f"/clients/{customer['id']}/bookings").json()
+    assert len(bookings) == 1
+    assert bookings[0]["event"]["title"] == "Noche de jazz"
+    assert bookings[0]["company"]["name"] == co["name"]
+
+    ticket = api.get(f"/bookings/{booking['id']}/ticket").json()
+    assert ticket["ticket_code"] == booking["ticket_code"]
+    assert ticket["event"] == "Noche de jazz"
+    assert "document_number" not in str(ticket)
+
+
+def test_company_booking_list_does_not_return_customer_email():
+    co, customer = company(), client()
+    event = make_event(co)
+    book(event, customer, 1)
+    api = TestClient(main.app)
+    bookings = api.get(f"/companies/{co['id']}/bookings").json()
+    assert bookings[0]["customer"]["name"] == customer["name"]
+    assert "email" not in str(bookings)
+
+
+def test_favorites_can_be_added_listed_and_removed():
+    co, customer = company(), client()
+    event = make_event(co)
+    api = TestClient(main.app)
+
+    added = api.post(f"/clients/{customer['id']}/favorites/{event['id']}")
+    assert added.status_code == 200
+    assert added.json()["favorited"] is True
+
+    listed = api.get(f"/clients/{customer['id']}/favorites").json()
+    assert [item["id"] for item in listed] == [event["id"]]
+
+    removed = api.delete(f"/clients/{customer['id']}/favorites/{event['id']}")
+    assert removed.json()["favorited"] is False
+    assert api.get(f"/clients/{customer['id']}/favorites").json() == []
+
+
+def test_review_requires_completed_attendance_and_is_unique():
+    co, customer = company(), client()
+    event = make_event(co)
+    booking = book(event, customer, 1)
+    api = TestClient(main.app)
+
+    forbidden = api.post(
+        f"/events/{event['id']}/reviews",
+        json={"customer_id": customer["id"], "stars": 5, "comment": "Excelente"},
+    )
+    assert forbidden.status_code == 403
+
+    bookings_service.mark_attendance(co["id"], booking["id"])
+    created = api.post(
+        f"/events/{event['id']}/reviews",
+        json={"customer_id": customer["id"], "stars": 5, "comment": "Excelente"},
+    )
+    assert created.status_code == 200
+    assert created.json()["customer_name"] == customer["name"]
+    assert created.json()["stars"] == 5
+
+    duplicate = api.post(
+        f"/events/{event['id']}/reviews",
+        json={"customer_id": customer["id"], "stars": 4, "comment": "Otra vez"},
+    )
+    assert duplicate.status_code == 409
+
+
+def test_finance_summary_includes_sales_expenses_and_net():
+    co, customer = company(), client()
+    event = make_event(co, price=100000)
+    book(event, customer, 1)
+    api = TestClient(main.app)
+
+    response = api.post(
+        f"/companies/{co['id']}/events/{event['id']}/expenses",
+        json={"description": "Sonido", "amount": 25000},
+    )
+    assert response.status_code == 200
+
+    finance = api.get(f"/companies/{co['id']}/finance").json()
+    assert finance["summary"]["sales"] == 100000
+    assert finance["summary"]["expenses"] == 25000
+    assert finance["summary"]["net"] == 75000
+    assert finance["events"][0]["net"] == 75000
+
+    forbidden = api.post(
+        f"/companies/{customer['id']}/events/{event['id']}/expenses",
+        json={"description": "No permitido", "amount": 1},
+    )
+    assert forbidden.status_code == 403
+
+
+def test_event_detail_returns_company_rating_and_availability():
+    co, customer = company(), client()
+    event = make_event(co, capacity=10, title="Detalle")
+    book(event, customer, 2, "PAREJA")
+    api = TestClient(main.app)
+    detail = api.get(f"/events/{event['id']}").json()
+    assert detail["company_name"] == co["name"]
+    assert detail["available"] == 8
+    assert detail["rating"] is None
+    assert api.get("/events/no-existe").status_code == 404

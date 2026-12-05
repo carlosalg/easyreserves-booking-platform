@@ -19,3 +19,8 @@ def cancel_booking(booking_id: str, customer_id: str) -> dict:
 @router.get("/bookings/{booking_id}/ticket")
 def get_ticket(booking_id: str) -> dict:
     return bookings_service.get_ticket(booking_id)
+
+
+@router.get("/clients/{customer_id}/bookings")
+def list_client_bookings(customer_id: str) -> list[dict]:
+    return bookings_service.list_client_bookings(customer_id)

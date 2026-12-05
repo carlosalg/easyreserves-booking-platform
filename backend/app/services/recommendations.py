@@ -2,6 +2,7 @@ from fastapi import HTTPException
 
 from app.core.datetime import as_utc, utc_now
 from app.repositories import bookings_repo, events_repo, users_repo
+from app.services.events import event_view
 
 
 def recommendations(customer_id: str) -> list[dict]:
@@ -38,6 +39,9 @@ def recommendations(customer_id: str) -> list[dict]:
         reverse=True,
     )
     return [
-        {"event": event, "reason": "Coincide con tus categorías o ubicación habitual"}
+        {
+            "event": event_view(event),
+            "reason": "Coincide con tus categorías o ubicación habitual",
+        }
         for event in candidates[:10]
     ]

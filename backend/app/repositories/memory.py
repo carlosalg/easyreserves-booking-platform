@@ -27,6 +27,10 @@ class InMemoryStore:
         with self._lock:
             return self._items.get(item_id)
 
+    def delete(self, item_id: str) -> bool:
+        with self._lock:
+            return self._items.pop(item_id, None) is not None
+
     def all(self) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._items.values())

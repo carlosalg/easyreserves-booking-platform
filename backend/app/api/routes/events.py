@@ -14,3 +14,8 @@ def create_event(data: EventIn) -> dict:
 @router.get("/events")
 def list_events() -> list[dict]:
     return events_service.list_events()
+
+
+@router.get("/events/{event_id}")
+def get_event(event_id: str) -> dict:
+    return events_service.get_event(event_id)

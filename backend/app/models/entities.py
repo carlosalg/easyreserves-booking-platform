@@ -3,7 +3,7 @@ from typing import Literal, TypedDict
 Role = Literal["CLIENT", "COMPANY"]
 BookingKind = Literal["INDIVIDUAL", "PAREJA", "FAMILIAR", "ESCOLAR"]
 BookingStatus = Literal["CONFIRMED", "CANCELLED", "COMPLETED"]
-LedgerType = Literal["SALE", "CANCELLATION"]
+LedgerType = Literal["SALE", "CANCELLATION", "EXPENSE"]
 
 
 class UserRecord(TypedDict, total=False):
@@ -73,10 +73,29 @@ class BookingRecord(TypedDict, total=False):
 
 
 class LedgerEntry(TypedDict, total=False):
+    id: str
     event_id: str
     booking_id: str
     type: LedgerType
+    description: str
     amount: float
     currency: str
     status: str
+    created_at: str
     exchange_snapshot: dict | None
+
+
+class ReviewRecord(TypedDict, total=False):
+    id: str
+    event_id: str
+    customer_id: str
+    stars: int
+    comment: str
+    created_at: str
+
+
+class FavoriteRecord(TypedDict, total=False):
+    id: str
+    customer_id: str
+    event_id: str
+    created_at: str

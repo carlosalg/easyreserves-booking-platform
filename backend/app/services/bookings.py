@@ -64,15 +64,18 @@ def create_booking(event_id: str, data: BookingIn) -> dict:
             "created_at": utc_now().isoformat(),
         }
         bookings_repo.put(item["id"], item)
+        ledger_id = str(uuid4())
         ledger_repo.put(
-            str(uuid4()),
+            ledger_id,
             {
+                "id": ledger_id,
                 "event_id": event_id,
                 "booking_id": item["id"],
                 "type": "SALE",
                 "amount": item["total"],
                 "currency": event.get("currency", "COP"),
                 "status": "PENDING",
+                "created_at": utc_now().isoformat(),
                 "exchange_snapshot": None,
             },
         )
@@ -91,15 +94,18 @@ def cancel_booking(booking_id: str, customer_id: str) -> dict:
         event = events_repo.get(item["event_id"])
         if event:
             event["reserved"] -= item["quantity"]
+        ledger_id = str(uuid4())
         ledger_repo.put(
-            str(uuid4()),
+            ledger_id,
             {
+                "id": ledger_id,
                 "event_id": item["event_id"],
                 "booking_id": booking_id,
                 "type": "CANCELLATION",
                 "amount": -item["total"],
                 "currency": event.get("currency", "COP") if event else "COP",
                 "status": "REVIEW",
+                "created_at": utc_now().isoformat(),
             },
         )
         return item
@@ -133,6 +139,9 @@ def get_ticket(booking_id: str) -> dict:
         "booking_id": booking["id"],
         "event_id": booking["event_id"],
         "event": event.get("title"),
+        "event_date": event.get("date"),
+        "event_city": event.get("city"),
+        "event_image": event.get("image"),
         "company_id": booking["company_id"],
         "company": company.get("name"),
         "customer_id": booking["customer_id"],
@@ -140,4 +149,62 @@ def get_ticket(booking_id: str) -> dict:
         "quantity": booking["quantity"],
         "kind": booking["kind"],
         "status": booking["status"],
+        "total": booking.get("total"),
+        "currency": event.get("currency", "COP"),
+        "discount_percent": booking.get("discount_percent", 0),
+        "created_at": booking.get("created_at"),
+        "attended_at": booking.get("attended_at"),
     }
+
+
+def _event_summary(event: dict | None) -> dict | None:
+    if not event:
+        return None
+    return {
+        "id": event["id"],
+        "title": event["title"],
+        "date": event.get("date"),
+        "city": event.get("city"),
+        "category": event.get("category"),
+        "image": event.get("image"),
+        "price": event.get("price"),
+        "currency": event.get("currency", "COP"),
+        "company_id": event.get("company_id"),
+    }
+
+
+def list_client_bookings(customer_id: str) -> list[dict]:
+    user = users_repo.get(customer_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    if user["role"] != "CLIENT":
+        raise HTTPException(status_code=403, detail="Se requiere una cuenta de cliente")
+
+    result = []
+    for booking in bookings_repo.find(lambda item: item["customer_id"] == customer_id):
+        event = events_repo.get(booking["event_id"])
+        company = users_repo.get(booking.get("company_id", "")) or {}
+        item = dict(booking)
+        item["event"] = _event_summary(event)
+        item["company"] = {"id": company.get("id"), "name": company.get("name")}
+        result.append(item)
+    result.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    return result
+
+
+def list_company_bookings(company_id: str) -> list[dict]:
+    company = users_repo.get(company_id)
+    if not company or company.get("role") != "COMPANY":
+        raise HTTPException(status_code=403, detail="Empresa no válida")
+
+    result = []
+    for booking in bookings_repo.find(lambda item: item.get("company_id") == company_id):
+        event = events_repo.get(booking["event_id"])
+        customer = users_repo.get(booking["customer_id"]) or {}
+        item = dict(booking)
+        item["event"] = _event_summary(event)
+        # Solo el nombre: el correo y el documento no se envían al panel.
+        item["customer"] = {"id": customer.get("id"), "name": customer.get("name")}
+        result.append(item)
+    result.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    return result
