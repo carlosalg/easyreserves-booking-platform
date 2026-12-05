@@ -1,0 +1,51 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# uv y cachés locales
+.cache/
+.uv-cache/
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+playwright-report/
+test-results/
+
+# Entorno
+.env
+.env.*
+!.env.example
+
+# AWS SAM
+.aws-sam/
+samconfig.toml
+
+# Editores y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Copia temporal usada durante la integración de la rama
+.foundation_backup/
+
+# Configuración privada del entorno de desarrollo.
+# Estas rutas no forman parte del producto y no deben publicarse.
+AGENTS.md
+AGENTS.local.md
+CLAUDE.md
+CLAUDE.local.md
+.agents/
+.dsh/
+.claude/
+.cursor/
+.github/copilot-instructions.md
