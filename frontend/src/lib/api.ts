@@ -1,3 +1,4 @@
+import { buildAuthHeaders, shouldSendIdToken } from './auth-request'
 import { apiErrorFrom, ApiError } from './errors'
 import type {
   Account,
@@ -7,9 +8,12 @@ import type {
   CreateEventPayload,
   EventSummary,
   Finance,
+  LocalIdentity,
+  LocalIdentityKey,
+  LocalLoginResponse,
+  ProfilePayload,
   PublicProfile,
   Recommendation,
-  RegisterPayload,
   Review,
   Ticket,
 } from './types'
@@ -20,15 +24,56 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: unknown
   signal?: AbortSignal
+  idempotencyKey?: string
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, signal } = options
+interface ApiAuthConfig {
+  getToken: () => Promise<string | null>
+  getIdToken?: () => Promise<string | null>
+  refreshToken: () => Promise<string | null>
+  onUnauthorized: () => void
+}
+
+let authConfig: ApiAuthConfig | null = null
+
+export function configureApiAuth(config: ApiAuthConfig): void {
+  authConfig = config
+}
+
+async function request<T>(
+  path: string,
+  options: RequestOptions = {},
+  allowAuthRetry = true,
+): Promise<T> {
+  const { method = 'GET', body, signal, idempotencyKey } = options
+  let token: string | null = null
+  let idToken: string | null = null
+  if (authConfig) {
+    try {
+      token = await authConfig.getToken()
+    } catch {
+      token = null
+    }
+    // El ID token solo se obtiene y se envía a los endpoints que realmente
+    // necesitan atributos de identidad. Evita exponerlo en cada operación.
+    if (token && authConfig.getIdToken && shouldSendIdToken(path, method)) {
+      try {
+        idToken = await authConfig.getIdToken()
+      } catch {
+        idToken = null
+      }
+    }
+  }
+
+  const headers = buildAuthHeaders(path, method, token, idToken)
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
+
   let response: Response
   try {
     response = await fetch(`${API_URL}${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     })
@@ -40,6 +85,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     )
   }
 
+  if (response.status === 401 && authConfig) {
+    if (allowAuthRetry) {
+      const refreshed = await authConfig.refreshToken().catch(() => null)
+      if (refreshed) return request<T>(path, options, false)
+    }
+    authConfig.onUnauthorized()
+  }
+
+  const correlationId = response.headers.get('X-Correlation-ID') ?? undefined
   const text = await response.text()
   let payload: unknown = null
   if (text) {
@@ -49,7 +103,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       payload = text
     }
   }
-  if (!response.ok) throw apiErrorFrom(response.status, payload)
+  if (!response.ok) {
+    throw apiErrorFrom(response.status, payload, correlationId)
+  }
   return payload as T
 }
 
@@ -58,8 +114,18 @@ export const api = {
 
   health: () => request<{ status: string; environment: string }>('/health'),
 
-  register: (payload: RegisterPayload) =>
-    request<Account>('/users', { method: 'POST', body: payload }),
+  getMe: () => request<Account>('/auth/me'),
+
+  createProfile: (payload: ProfilePayload) =>
+    request<Account>('/auth/profile', { method: 'POST', body: payload }),
+
+  localIdentities: () => request<LocalIdentity[]>('/auth/local/identities'),
+
+  localLogin: (identity: LocalIdentityKey) =>
+    request<LocalLoginResponse>('/auth/local/login', {
+      method: 'POST',
+      body: { identity },
+    }),
 
   getAccount: (userId: string) => request<Account>(`/users/${userId}`),
 
@@ -72,17 +138,34 @@ export const api = {
 
   getEvent: (eventId: string) => request<EventSummary>(`/events/${eventId}`),
 
-  createEvent: (payload: CreateEventPayload) =>
-    request<EventSummary>('/events', { method: 'POST', body: payload }),
+  createEvent: (payload: CreateEventPayload, idempotencyKey: string) =>
+    request<EventSummary>('/events', {
+      method: 'POST',
+      body: payload,
+      idempotencyKey,
+    }),
 
-  createBooking: (eventId: string, payload: BookingPayload) =>
-    request<Booking>(`/events/${eventId}/bookings`, { method: 'POST', body: payload }),
+  createBooking: (
+    eventId: string,
+    payload: BookingPayload,
+    idempotencyKey: string,
+  ) =>
+    request<Booking>(`/events/${eventId}/bookings`, {
+      method: 'POST',
+      body: payload,
+      idempotencyKey,
+    }),
 
-  cancelBooking: (bookingId: string, customerId: string) =>
-    request<Booking>(
-      `/bookings/${bookingId}/cancel?customer_id=${encodeURIComponent(customerId)}`,
-      { method: 'POST' },
-    ),
+  cancelBooking: (
+    bookingId: string,
+    idempotencyKey: string,
+    reason?: string,
+  ) =>
+    request<Booking>(`/bookings/${bookingId}/cancel`, {
+      method: 'POST',
+      body: reason ? { reason } : undefined,
+      idempotencyKey,
+    }),
 
   getTicket: (bookingId: string) => request<Ticket>(`/bookings/${bookingId}/ticket`),
 
@@ -97,15 +180,27 @@ export const api = {
 
   companyFinance: (companyId: string) => request<Finance>(`/companies/${companyId}/finance`),
 
-  addExpense: (companyId: string, eventId: string, description: string, amount: number) =>
+  addExpense: (
+    companyId: string,
+    eventId: string,
+    description: string,
+    amount: number,
+    idempotencyKey: string,
+  ) =>
     request<{ id: string }>(`/companies/${companyId}/events/${eventId}/expenses`, {
       method: 'POST',
       body: { description, amount },
+      idempotencyKey,
     }),
 
-  markAttendance: (companyId: string, bookingId: string) =>
+  markAttendance: (
+    companyId: string,
+    bookingId: string,
+    idempotencyKey: string,
+  ) =>
     request<Booking>(`/companies/${companyId}/bookings/${bookingId}/attendance`, {
       method: 'POST',
+      idempotencyKey,
     }),
 
   publicProfile: (userId: string) => request<PublicProfile>(`/profiles/${userId}`),
@@ -115,10 +210,10 @@ export const api = {
 
   listReviews: (eventId: string) => request<Review[]>(`/events/${eventId}/reviews`),
 
-  createReview: (eventId: string, customerId: string, stars: number, comment: string) =>
+  createReview: (eventId: string, stars: number, comment: string) =>
     request<Review>(`/events/${eventId}/reviews`, {
       method: 'POST',
-      body: { customer_id: customerId, stars, comment },
+      body: { stars, comment },
     }),
 
   listFavorites: (customerId: string) =>

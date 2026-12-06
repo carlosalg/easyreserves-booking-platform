@@ -7,64 +7,347 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { Account } from '../lib/types'
+import { api, configureApiAuth } from '../lib/api'
+import { authConfig, authConfigError, isLocalAuth } from '../lib/auth-config'
+import {
+  beginLogin,
+  clearLocalSession,
+  completeLogin,
+  getPendingIdentity,
+  getToken as getCognitoToken,
+  getIdToken as getCognitoIdToken,
+  isCognitoConfigured,
+  logout as cognitoLogout,
+  refreshTokens,
+  restoreSession,
+  type CognitoLoginProvider,
+} from '../lib/cognito'
+import {
+  clearLocalToken,
+  readLocalToken,
+  storeLocalToken,
+} from '../lib/local-auth'
+import { ApiError, errorMessage } from '../lib/errors'
+import type {
+  Account,
+  LocalIdentity,
+  LocalIdentityKey,
+  ProfilePayload,
+  Role,
+} from '../lib/types'
 
-const STORAGE_KEY = 'easyreserves.session.v1'
+export type AuthStatus =
+  | 'loading'
+  | 'anonymous'
+  | 'authenticated'
+  | 'needs-profile'
+  | 'unconfigured'
+  | 'error'
+
+interface CallbackResult {
+  status: 'authenticated' | 'needs-profile'
+  returnTo: string
+}
 
 interface SessionValue {
   user: Account | null
-  setSession: (user: Account) => void
-  updateSession: (user: Account) => void
+  status: AuthStatus
+  error: string | null
+  pendingRole: Role | null
+  provider: 'local' | 'cognito'
+  localIdentities: LocalIdentity[]
+  login: (
+    returnTo?: string,
+    provider?: CognitoLoginProvider,
+  ) => Promise<void>
+  loginLocal: (identity: LocalIdentityKey) => Promise<void>
+  logout: () => void
   clearSession: () => void
+  updateSession: (account: Account) => void
+  completeProfile: (payload: ProfilePayload) => Promise<Account>
+  handleCallback: () => Promise<CallbackResult>
+  refreshAccount: () => Promise<void>
 }
 
 const SessionContext = createContext<SessionValue | null>(null)
 
-function readStoredSession(): Account | null {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const parsed: unknown = JSON.parse(raw)
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      'id' in parsed &&
-      'email' in parsed &&
-      'role' in parsed &&
-      typeof (parsed as Account).id === 'string' &&
-      typeof (parsed as Account).email === 'string' &&
-      ((parsed as Account).role === 'CLIENT' || (parsed as Account).role === 'COMPANY')
-    ) {
-      return parsed as Account
-    }
-    return null
-  } catch {
-    return null
-  }
-}
+configureApiAuth({
+  getToken: async () =>
+    isLocalAuth ? readLocalToken() : await getCognitoToken(),
+  getIdToken: async () =>
+    isLocalAuth ? null : await getCognitoIdToken(),
+  refreshToken: async () =>
+    isLocalAuth ? null : (await refreshTokens())?.accessToken ?? null,
+  onUnauthorized: () => {
+    window.dispatchEvent(new Event('easyreserves:auth-expired'))
+  },
+})
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<Account | null>(readStoredSession)
+  const [user, setUser] = useState<Account | null>(null)
+  const [status, setStatus] = useState<AuthStatus>('loading')
+  const [error, setError] = useState<string | null>(null)
+  const [pendingRole, setPendingRole] = useState<Role | null>(null)
+  const [localIdentities, setLocalIdentities] = useState<LocalIdentity[]>([])
+
+  const loadAccount = useCallback(async () => {
+    const account = await api.getMe()
+    setUser(account)
+    setPendingRole(account.role)
+    setStatus('authenticated')
+    setError(null)
+  }, [])
 
   useEffect(() => {
-    try {
-      if (user) {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(user))
-      } else {
-        window.localStorage.removeItem(STORAGE_KEY)
-      }
-    } catch {
-      // El almacenamiento local puede estar bloqueado; la sesión sigue en memoria.
+    if (authConfigError) {
+      setError(authConfigError)
+      setStatus('error')
+      return
     }
-  }, [user])
 
-  const setSession = useCallback((account: Account) => setUser(account), [])
-  const updateSession = useCallback((account: Account) => setUser(account), [])
-  const clearSession = useCallback(() => setUser(null), [])
+    if (isLocalAuth) {
+      let active = true
+      void (async () => {
+        try {
+          const identities = await api.localIdentities()
+          if (!active) return
+          setLocalIdentities(identities)
+
+          const token = readLocalToken()
+          if (!token) {
+            setStatus('anonymous')
+            return
+          }
+
+          try {
+            const account = await api.getMe()
+            if (!active) return
+            setUser(account)
+            setPendingRole(account.role)
+            setStatus('authenticated')
+          } catch (caught) {
+            if (!active) return
+            if (caught instanceof ApiError && caught.status === 401) {
+              clearLocalToken()
+              setStatus('anonymous')
+              return
+            }
+            if (caught instanceof ApiError && caught.status === 404) {
+              setError('El perfil local no existe. Reinicia el backend local para cargar los datos.')
+              setStatus('error')
+              return
+            }
+            setError(errorMessage(caught))
+            setStatus('error')
+          }
+        } catch (caught) {
+          if (!active) return
+          setError(errorMessage(caught))
+          setStatus('error')
+        }
+      })()
+
+      return () => {
+        active = false
+      }
+    }
+
+    if (!isCognitoConfigured) {
+      setStatus('unconfigured')
+      return
+    }
+
+    let active = true
+    void (async () => {
+      const restored = await restoreSession()
+      if (!active) return
+      if (!restored) {
+        setStatus('anonymous')
+        return
+      }
+
+      try {
+        const account = await api.getMe()
+        if (!active) return
+        setUser(account)
+        setPendingRole(account.role)
+        setStatus('authenticated')
+      } catch (caught) {
+        if (!active) return
+        if (caught instanceof ApiError && caught.status === 404) {
+          setPendingRole(getPendingIdentity()?.role ?? null)
+          setStatus('needs-profile')
+          return
+        }
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearLocalSession()
+          setStatus('anonymous')
+          return
+        }
+        setError(errorMessage(caught))
+        setStatus('error')
+      }
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const handler = () => {
+      clearLocalSession()
+      clearLocalToken()
+      setUser(null)
+      setPendingRole(null)
+      setStatus('anonymous')
+    }
+    window.addEventListener('easyreserves:auth-expired', handler)
+    return () => window.removeEventListener('easyreserves:auth-expired', handler)
+  }, [])
+
+  const login = useCallback(
+    async (
+      returnTo = '/panel',
+      provider: CognitoLoginProvider = 'cognito',
+    ) => {
+      if (isLocalAuth) return
+      setError(null)
+      try {
+        await beginLogin(returnTo, provider)
+      } catch (caught) {
+        setError(errorMessage(caught))
+        setStatus('error')
+      }
+    },
+    [],
+  )
+
+  const loginLocal = useCallback(async (identity: LocalIdentityKey) => {
+    setError(null)
+    try {
+      const response = await api.localLogin(identity)
+      storeLocalToken(response.access_token)
+      const account = await api.getMe()
+      setUser(account)
+      setPendingRole(account.role)
+      setStatus('authenticated')
+    } catch (caught) {
+      clearLocalToken()
+      setError(errorMessage(caught))
+      setStatus('error')
+      throw caught
+    }
+  }, [])
+
+  const logout = useCallback(() => {
+    setUser(null)
+    setPendingRole(null)
+    setStatus('anonymous')
+    if (isLocalAuth) {
+      clearLocalToken()
+      clearLocalSession()
+      return
+    }
+    cognitoLogout()
+  }, [])
+
+  const clearSession = useCallback(() => {
+    logout()
+  }, [logout])
+
+  const updateSession = useCallback((account: Account) => {
+    setUser(account)
+    setPendingRole(account.role)
+  }, [])
+
+  const completeProfile = useCallback(async (payload: ProfilePayload) => {
+    const account = await api.createProfile(payload)
+    setUser(account)
+    setPendingRole(account.role)
+    setStatus('authenticated')
+    setError(null)
+    return account
+  }, [])
+
+  const handleCallback = useCallback(async (): Promise<CallbackResult> => {
+    if (isLocalAuth || authConfigError) {
+      throw new Error('El callback de Cognito no está disponible en este ambiente.')
+    }
+    const returnTo = await completeLogin()
+    try {
+      const account = await api.getMe()
+      setUser(account)
+      setPendingRole(account.role)
+      setStatus('authenticated')
+      setError(null)
+      return { status: 'authenticated', returnTo }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 404) {
+        setPendingRole(getPendingIdentity()?.role ?? null)
+        setStatus('needs-profile')
+        return { status: 'needs-profile', returnTo }
+      }
+      // El callback ya obtuvo tokens, pero el perfil no quedó utilizable
+      // (por ejemplo, 403 sin grupo o 409 por correo en otra cuenta).
+      // No se conserva una sesión a medias.
+      clearLocalSession()
+      throw caught
+    }
+  }, [])
+
+  const refreshAccount = useCallback(async () => {
+    try {
+      await loadAccount()
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 404) {
+        setPendingRole(getPendingIdentity()?.role ?? null)
+        setStatus('needs-profile')
+        return
+      }
+      if (caught instanceof ApiError && caught.status === 401) {
+        clearLocalSession()
+        clearLocalToken()
+        setStatus('anonymous')
+        return
+      }
+      setError(errorMessage(caught))
+      setStatus('error')
+    }
+  }, [loadAccount])
 
   const value = useMemo(
-    () => ({ user, setSession, updateSession, clearSession }),
-    [user, setSession, updateSession, clearSession],
+    () => ({
+      user,
+      status,
+      error,
+      pendingRole,
+      provider: authConfig.provider,
+      localIdentities,
+      login,
+      loginLocal,
+      logout,
+      clearSession,
+      updateSession,
+      completeProfile,
+      handleCallback,
+      refreshAccount,
+    }),
+    [
+      user,
+      status,
+      error,
+      pendingRole,
+      localIdentities,
+      login,
+      loginLocal,
+      logout,
+      clearSession,
+      updateSession,
+      completeProfile,
+      handleCallback,
+      refreshAccount,
+    ],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

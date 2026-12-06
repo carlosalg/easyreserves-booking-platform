@@ -3,13 +3,17 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app import main
+from app.core.local_auth import identity_for_key
 from app.repositories import (
+    audit_repo,
     bookings_repo,
     events_repo,
     favorites_repo,
     ledger_repo,
+    repositories,
     reviews_repo,
     users_repo,
 )
@@ -21,6 +25,7 @@ from app.services import events as events_service
 from app.services import profiles as profiles_service
 from app.services import recommendations as recommendations_service
 from app.services import users as users_service
+from app.services.local_seed import seed_local_data
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +36,9 @@ def reset_state():
     ledger_repo.clear()
     reviews_repo.clear()
     favorites_repo.clear()
+    audit_repo.clear()
+    repositories.idempotency.clear()
+    repositories.notifications.clear()
 
 
 def company():
@@ -47,6 +55,22 @@ def client():
         country="Colombia", department="Valle del Cauca", city="Buenaventura",
         currency="COP"
     ))
+
+
+def local_identity(key: str):
+    seed_local_data(with_resources=False)
+    identity = identity_for_key(key)
+    account = users_repo.get(identity.id) if identity else None
+    assert account is not None
+    return account
+
+
+def local_headers(key: str) -> dict[str, str]:
+    seed_local_data(with_resources=False)
+    api = TestClient(main.app)
+    response = api.post("/auth/local/login", json={"identity": key})
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def test_company_registration_preserves_owner_tax_id_and_currency():
@@ -109,6 +133,13 @@ def make_event(co, **overrides):
 def book(event, customer, quantity=1, kind="INDIVIDUAL"):
     return bookings_service.create_booking(event["id"], BookingIn(
         customer_id=customer["id"], quantity=quantity, kind=kind))
+
+
+def test_event_price_rejects_non_finite_values():
+    co = company()
+    for value in (float("inf"), float("nan")):
+        with pytest.raises(ValidationError):
+            make_event(co, price=value)
 
 
 def test_event_with_past_date_is_rejected():
@@ -190,7 +221,14 @@ def test_cancelling_twice_does_not_release_capacity_twice():
 
 def test_attendance_only_by_the_organizing_company():
     co, customer = company(), client()
-    booking = book(make_event(co), customer, 1)
+    booking = book(
+        make_event(
+            co,
+            date=datetime.now(timezone.utc) + timedelta(minutes=30),
+        ),
+        customer,
+        1,
+    )
     other_co = users_service.create_user(UserIn(
         name="Otra Empresa", email="otra@example.com", role="COMPANY",
         country="Colombia", department="Valle", city="Cali"))
@@ -246,43 +284,29 @@ def test_cors_allows_the_local_frontend():
         headers={
             "Origin": "http://localhost:5173",
             "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Authorization, Idempotency-Key",
         },
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
+    assert "idempotency-key" in response.headers["access-control-allow-headers"].lower()
 
 
-def test_user_registration_response_hides_private_fields():
+def test_auth_me_hides_private_fields():
     api = TestClient(main.app)
-    response = api.post(
-        "/users",
-        json={
-            "name": "Cuenta Privada",
-            "email": "privada@example.com",
-            "role": "CLIENT",
-            "country": "Colombia",
-            "department": "Valle del Cauca",
-            "city": "Cali",
-            "address": "Calle privada 123",
-            "document_number": "99887766",
-        },
-    )
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["id"]
-    for key in ("address", "document_number", "document_type"):
-        assert key not in payload
-
-    account = api.get(f"/users/{payload['id']}").json()
-    assert account["email"] == "privada@example.com"
-    assert "address" not in account
+    account = api.get("/auth/me", headers=local_headers("client")).json()
+    assert account["email"] == "cliente@local.easyreserves"
+    for key in ("address", "document_number", "document_type", "cognito_sub"):
+        assert key not in account
 
 
 def test_account_update_only_changes_allowed_fields():
-    customer = client()
+    customer = local_identity("client")
     api = TestClient(main.app)
     response = api.patch(
         f"/users/{customer['id']}",
+        headers=local_headers("client"),
         json={"name": "Cliente Editado", "bio": "Nueva biografía", "role": "COMPANY"},
     )
     assert response.status_code == 200
@@ -293,57 +317,64 @@ def test_account_update_only_changes_allowed_fields():
 
 
 def test_client_booking_list_and_ticket_include_event_context():
-    co, customer = company(), client()
+    co, customer = local_identity("company"), local_identity("client")
     event = make_event(co, title="Noche de jazz", city="Cali")
     booking = book(event, customer, 2, "PAREJA")
     api = TestClient(main.app)
+    headers = local_headers("client")
 
-    bookings = api.get(f"/clients/{customer['id']}/bookings").json()
+    bookings = api.get(f"/clients/{customer['id']}/bookings", headers=headers).json()
     assert len(bookings) == 1
     assert bookings[0]["event"]["title"] == "Noche de jazz"
     assert bookings[0]["company"]["name"] == co["name"]
 
-    ticket = api.get(f"/bookings/{booking['id']}/ticket").json()
+    ticket = api.get(f"/bookings/{booking['id']}/ticket", headers=headers).json()
     assert ticket["ticket_code"] == booking["ticket_code"]
     assert ticket["event"] == "Noche de jazz"
     assert "document_number" not in str(ticket)
 
 
 def test_company_booking_list_does_not_return_customer_email():
-    co, customer = company(), client()
+    co, customer = local_identity("company"), local_identity("client")
     event = make_event(co)
     book(event, customer, 1)
     api = TestClient(main.app)
-    bookings = api.get(f"/companies/{co['id']}/bookings").json()
+    bookings = api.get(f"/companies/{co['id']}/bookings", headers=local_headers("company")).json()
     assert bookings[0]["customer"]["name"] == customer["name"]
     assert "email" not in str(bookings)
 
 
 def test_favorites_can_be_added_listed_and_removed():
-    co, customer = company(), client()
+    co, customer = local_identity("company"), local_identity("client")
     event = make_event(co)
     api = TestClient(main.app)
+    headers = local_headers("client")
 
-    added = api.post(f"/clients/{customer['id']}/favorites/{event['id']}")
+    added = api.post(f"/clients/{customer['id']}/favorites/{event['id']}", headers=headers)
     assert added.status_code == 200
     assert added.json()["favorited"] is True
 
-    listed = api.get(f"/clients/{customer['id']}/favorites").json()
+    listed = api.get(f"/clients/{customer['id']}/favorites", headers=headers).json()
     assert [item["id"] for item in listed] == [event["id"]]
 
-    removed = api.delete(f"/clients/{customer['id']}/favorites/{event['id']}")
+    removed = api.delete(f"/clients/{customer['id']}/favorites/{event['id']}", headers=headers)
     assert removed.json()["favorited"] is False
-    assert api.get(f"/clients/{customer['id']}/favorites").json() == []
+    assert api.get(f"/clients/{customer['id']}/favorites", headers=headers).json() == []
 
 
 def test_review_requires_completed_attendance_and_is_unique():
-    co, customer = company(), client()
-    event = make_event(co)
+    co, customer = local_identity("company"), local_identity("client")
+    event = make_event(
+        co,
+        date=datetime.now(timezone.utc) + timedelta(minutes=30),
+    )
     booking = book(event, customer, 1)
     api = TestClient(main.app)
+    headers = local_headers("client")
 
     forbidden = api.post(
         f"/events/{event['id']}/reviews",
+        headers=headers,
         json={"customer_id": customer["id"], "stars": 5, "comment": "Excelente"},
     )
     assert forbidden.status_code == 403
@@ -351,6 +382,7 @@ def test_review_requires_completed_attendance_and_is_unique():
     bookings_service.mark_attendance(co["id"], booking["id"])
     created = api.post(
         f"/events/{event['id']}/reviews",
+        headers=headers,
         json={"customer_id": customer["id"], "stars": 5, "comment": "Excelente"},
     )
     assert created.status_code == 200
@@ -359,24 +391,30 @@ def test_review_requires_completed_attendance_and_is_unique():
 
     duplicate = api.post(
         f"/events/{event['id']}/reviews",
+        headers=headers,
         json={"customer_id": customer["id"], "stars": 4, "comment": "Otra vez"},
     )
     assert duplicate.status_code == 409
 
 
 def test_finance_summary_includes_sales_expenses_and_net():
-    co, customer = company(), client()
+    co, customer = local_identity("company"), local_identity("client")
     event = make_event(co, price=100000)
     book(event, customer, 1)
     api = TestClient(main.app)
+    company_headers = local_headers("company")
 
     response = api.post(
         f"/companies/{co['id']}/events/{event['id']}/expenses",
+        headers={
+            **company_headers,
+            "Idempotency-Key": "expense-test-sound-001",
+        },
         json={"description": "Sonido", "amount": 25000},
     )
     assert response.status_code == 200
 
-    finance = api.get(f"/companies/{co['id']}/finance").json()
+    finance = api.get(f"/companies/{co['id']}/finance", headers=company_headers).json()
     assert finance["summary"]["sales"] == 100000
     assert finance["summary"]["expenses"] == 25000
     assert finance["summary"]["net"] == 75000
@@ -384,6 +422,10 @@ def test_finance_summary_includes_sales_expenses_and_net():
 
     forbidden = api.post(
         f"/companies/{customer['id']}/events/{event['id']}/expenses",
+        headers={
+            **local_headers("client"),
+            "Idempotency-Key": "expense-test-forbidden-001",
+        },
         json={"description": "No permitido", "amount": 1},
     )
     assert forbidden.status_code == 403

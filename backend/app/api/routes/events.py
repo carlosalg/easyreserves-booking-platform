@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.api.deps import AuthContext, require_company, require_idempotency_key
 from app.schemas.events import EventIn
 from app.services import events as events_service
 
@@ -7,8 +8,14 @@ router = APIRouter(tags=["events"])
 
 
 @router.post("/events")
-def create_event(data: EventIn) -> dict:
-    return events_service.create_event(data)
+def create_event(
+    data: EventIn,
+    context: AuthContext = Depends(require_company),
+    idempotency_key: str = Depends(require_idempotency_key),
+) -> dict:
+    # La empresa propietaria sale del token, no del cuerpo de la petición.
+    payload = data.model_copy(update={"company_id": context.account["id"]})
+    return events_service.create_event(payload, idempotency_key)
 
 
 @router.get("/events")

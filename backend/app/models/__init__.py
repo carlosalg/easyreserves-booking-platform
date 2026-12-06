@@ -1,1 +1,1 @@
-"""Entidades que representa el dominio, independientes del transporte HTTP."""
+"""Modelos de notificaciones y sus estados."""

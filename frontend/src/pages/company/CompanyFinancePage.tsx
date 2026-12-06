@@ -79,7 +79,11 @@ export function CompanyFinancePage() {
                         <td>
                           <span className="table-strong">{row.title}</span>
                           <span className="table-sub">
-                            {formatDate(row.date, { dateStyle: 'medium' })}
+                            {formatDate(
+                              row.date,
+                              { dateStyle: 'medium' },
+                              row.timezone,
+                            )}
                           </span>
                         </td>
                         <td>{row.bookings}</td>

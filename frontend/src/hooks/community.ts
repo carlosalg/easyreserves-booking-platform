@@ -30,11 +30,11 @@ export function useReviews(eventId: string | undefined) {
   })
 }
 
-export function useCreateReview(eventId: string, customerId: string | undefined) {
+export function useCreateReview(eventId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ stars, comment }: { stars: number; comment: string }) =>
-      api.createReview(eventId, customerId as string, stars, comment),
+      api.createReview(eventId, stars, comment),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.reviews(eventId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.event(eventId) })

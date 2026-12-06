@@ -27,7 +27,10 @@ export function SiteHeader() {
     return () => document.removeEventListener('mousedown', handleClick)
   }, [])
 
-  const panelPath = user?.role === 'COMPANY' ? '/empresa' : '/panel'
+  const panelPath =
+    user?.role === 'COMPANY' ? '/empresa' : user?.role === 'CLIENT' ? '/panel' : '/perfil'
+  const panelLabel =
+    user?.role === 'COMPANY' ? 'Panel de empresa' : user?.role === 'CLIENT' ? 'Mi panel' : 'Mi cuenta'
 
   return (
     <header className="site-header">
@@ -42,7 +45,7 @@ export function SiteHeader() {
             Cartelera
           </NavLink>
           <Link
-            to={user?.role === 'COMPANY' ? '/empresa/eventos' : '/ingresar?modo=registro&rol=COMPANY'}
+            to={user?.role === 'COMPANY' ? '/empresa/eventos' : '/ingresar'}
             className="site-nav__link"
           >
             Para empresas
@@ -70,12 +73,16 @@ export function SiteHeader() {
                   <div className="account-menu__head">
                     <span className="account-menu__full">{user.name}</span>
                     <span className="account-menu__role">
-                      {user.role === 'COMPANY' ? 'Cuenta de empresa' : 'Cuenta de cliente'}
+                      {user.role === 'COMPANY'
+                        ? 'Cuenta de empresa'
+                        : user.role === 'ADMIN'
+                          ? 'Cuenta administrativa'
+                          : 'Cuenta de cliente'}
                     </span>
                   </div>
                   <Link to={panelPath} className="account-menu__item" role="menuitem">
                     <Ticket aria-hidden="true" size={16} />
-                    {user.role === 'COMPANY' ? 'Panel de empresa' : 'Mi panel'}
+                    {panelLabel}
                   </Link>
                   <Link to="/perfil" className="account-menu__item" role="menuitem">
                     <UserRound aria-hidden="true" size={16} />
@@ -101,7 +108,7 @@ export function SiteHeader() {
               <Link to="/ingresar" className="btn btn--ghost btn--sm">
                 Ingresar
               </Link>
-              <Link to="/ingresar?modo=registro" className="btn btn--ink btn--sm">
+              <Link to="/ingresar" className="btn btn--ink btn--sm">
                 Crear cuenta
               </Link>
             </div>
@@ -125,15 +132,13 @@ export function SiteHeader() {
             <Link to="/">Inicio</Link>
             <Link to="/eventos">Cartelera</Link>
             <Link
-              to={
-                user?.role === 'COMPANY' ? '/empresa/eventos' : '/ingresar?modo=registro&rol=COMPANY'
-              }
+              to={user?.role === 'COMPANY' ? '/empresa/eventos' : '/ingresar'}
             >
               Para empresas
             </Link>
             {user ? (
               <>
-                <Link to={panelPath}>{user.role === 'COMPANY' ? 'Panel de empresa' : 'Mi panel'}</Link>
+                <Link to={panelPath}>{panelLabel}</Link>
                 <Link to="/perfil">Mi perfil</Link>
                 <button type="button" onClick={clearSession}>
                   Cerrar sesión
@@ -142,7 +147,7 @@ export function SiteHeader() {
             ) : (
               <>
                 <Link to="/ingresar">Ingresar</Link>
-                <Link to="/ingresar?modo=registro">Crear cuenta</Link>
+                <Link to="/ingresar">Crear cuenta</Link>
               </>
             )}
           </nav>

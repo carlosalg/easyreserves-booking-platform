@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ShieldCheck, Ticket } from 'lucide-react'
 import type { BookingKind, EventSummary } from '../../lib/types'
-import { bookingKindLabels, formatCurrency, isUpcoming } from '../../lib/format'
+import { bookingKindLabels, formatCurrency } from '../../lib/format'
 import { bookingPlans, planFor, quote } from '../../lib/plans'
 import { errorMessage } from '../../lib/errors'
 import { useSession } from '../../state/session'
@@ -26,7 +26,7 @@ export function BookingPanel({ event }: { event: EventSummary }) {
   const plan = planFor(kind)
   const maxQuantity = Math.min(event.available, 300)
   const maxForPlan = Math.min(maxQuantity, plan.fixed ?? 300)
-  const canBook = event.available > 0 && isUpcoming(event.date)
+  const canBook = event.available > 0 && !event.is_started
   const price = quote(event.price, quantity, kind)
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function BookingPanel({ event }: { event: EventSummary }) {
     if (!user || user.role !== 'CLIENT') return
     setError(null)
     mutation.mutate(
-      { customer_id: user.id, quantity, kind },
+      { quantity, kind },
       {
         onSuccess: (booking) => {
           setConfirmOpen(false)
@@ -71,7 +71,13 @@ export function BookingPanel({ event }: { event: EventSummary }) {
           <Ticket aria-hidden="true" size={16} />
           Reservas cerradas
         </span>
-        <h2>{event.available === 0 ? 'No quedan cupos' : 'Este evento ya ocurrió'}</h2>
+        <h2>
+          {event.available === 0
+            ? 'No quedan cupos'
+            : event.is_finished
+              ? 'Este evento ya ocurrió'
+              : 'Las reservas ya cerraron'}
+        </h2>
         <p>
           {event.available === 0
             ? 'La capacidad de este evento está completa. Explora otras experiencias en la cartelera.'
@@ -100,7 +106,7 @@ export function BookingPanel({ event }: { event: EventSummary }) {
           Entrar para reservar
         </Link>
         <Link
-          to={`/ingresar?modo=registro&next=${encodeURIComponent(`/eventos/${event.id}`)}`}
+          to={`/ingresar?next=${encodeURIComponent(`/eventos/${event.id}`)}`}
           className="btn btn--ghost btn--full"
         >
           Crear cuenta de cliente

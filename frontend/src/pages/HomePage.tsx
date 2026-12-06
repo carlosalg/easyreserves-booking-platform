@@ -33,7 +33,7 @@ export function HomePage() {
               Explorar la cartelera
               <ArrowRight aria-hidden="true" size={17} />
             </Link>
-            <Link to="/ingresar?modo=registro&rol=COMPANY" className="btn btn--outline btn--lg">
+            <Link to="/ingresar" className="btn btn--outline btn--lg">
               Publicar un evento
             </Link>
           </div>
@@ -69,8 +69,9 @@ export function HomePage() {
               <div className="home-feature__meta">
                 <h2>{featured.title}</h2>
                 <p>
-                  {formatDateParts(featured.date).day} {formatDateParts(featured.date).month} ·{' '}
-                  {formatDateParts(featured.date).time} · {featured.city}
+                  {formatDateParts(featured.date, featured.timezone).day}{' '}
+                  {formatDateParts(featured.date, featured.timezone).month} ·{' '}
+                  {formatDateParts(featured.date, featured.timezone).time} · {featured.city}
                 </p>
                 <span className="home-feature__cta">
                   Ver evento <ArrowUpRight aria-hidden="true" size={16} />
@@ -85,7 +86,7 @@ export function HomePage() {
                 Todavía no hay eventos publicados. Si organizas experiencias, puedes crear una
                 cuenta de empresa y publicar el primero.
               </p>
-              <Link to="/ingresar?modo=registro&rol=COMPANY" className="btn btn--primary">
+              <Link to="/ingresar" className="btn btn--primary">
                 Crear cuenta de empresa
               </Link>
             </div>
@@ -112,7 +113,7 @@ export function HomePage() {
             title="Aún no hay eventos publicados"
             description="Cuando una empresa publique su primera experiencia, aparecerá aquí con fecha, ciudad y cupos disponibles."
             action={
-              <Link to="/ingresar?modo=registro&rol=COMPANY" className="btn btn--outline">
+              <Link to="/ingresar" className="btn btn--outline">
                 Publicar un evento
               </Link>
             }
@@ -120,7 +121,7 @@ export function HomePage() {
         ) : (
           <div className="rail">
             {upcoming.slice(0, 5).map((event) => {
-              const date = formatDateParts(event.date)
+              const date = formatDateParts(event.date, event.timezone)
               return (
                 <Link key={event.id} to={`/eventos/${event.id}`} className="rail-item">
                   <span className="rail-item__date">
@@ -179,7 +180,7 @@ export function HomePage() {
             Publica la fecha, abre los cupos y sigue la ocupación desde una mesa de trabajo hecha
             para operar: reservas, asistencia, movimientos y perfiles en un solo lugar.
           </p>
-          <Link to="/ingresar?modo=registro&rol=COMPANY" className="btn btn--primary btn--lg">
+          <Link to="/ingresar" className="btn btn--primary btn--lg">
             Crear cuenta de empresa
             <ArrowRight aria-hidden="true" size={17} />
           </Link>

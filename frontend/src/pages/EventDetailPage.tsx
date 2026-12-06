@@ -17,6 +17,7 @@ import { useToast } from '../state/toast'
 import {
   formatDate,
   formatDateParts,
+  formatEventTimeZone,
   formatWeekday,
   isUpcoming,
   plural,
@@ -78,7 +79,7 @@ export function EventDetailPage() {
   }
 
   const data = event.data
-  const date = formatDateParts(data.date)
+  const date = formatDateParts(data.date, data.timezone)
   const favorite = favorites.data?.some((item) => item.id === data.id) ?? false
   const upcoming = isUpcoming(data.date)
   const location = [data.city, data.department, data.country].filter(Boolean).join(', ')
@@ -122,14 +123,25 @@ export function EventDetailPage() {
         <header className="detail-header detail-area-header">
           <div className="detail-header__tags">
             <Badge tone="ink">{data.category}</Badge>
-            {!upcoming ? <Badge tone="muted">Evento finalizado</Badge> : null}
+            {data.is_finished ? (
+              <Badge tone="muted">Evento finalizado</Badge>
+            ) : data.is_started ? (
+              <Badge tone="signal">Evento en curso</Badge>
+            ) : !upcoming ? (
+              <Badge tone="muted">Evento finalizado</Badge>
+            ) : null}
             {data.available === 0 ? <Badge tone="danger">Agotado</Badge> : null}
           </div>
           <h1>{data.title}</h1>
           <div className="detail-header__meta">
             <span>
               <CalendarDays aria-hidden="true" size={16} />
-              {formatDate(data.date)}
+              {formatDate(
+                data.date,
+                { dateStyle: 'long', timeStyle: 'short' },
+                data.timezone,
+              )}{' '}
+              · {formatEventTimeZone(data.timezone)}
             </span>
             <span>
               <MapPin aria-hidden="true" size={16} />
@@ -167,7 +179,7 @@ export function EventDetailPage() {
           <div className="detail-aside__date">
             <strong>{date.day}</strong>
             <span>{date.month}</span>
-            <span>{formatWeekday(data.date)}</span>
+            <span>{formatWeekday(data.date, data.timezone)}</span>
           </div>
           <BookingPanel event={data} />
           <p className="detail-aside__note">
@@ -199,7 +211,33 @@ export function EventDetailPage() {
                 <dt>
                   <Clock aria-hidden="true" size={17} /> Fecha y hora
                 </dt>
-                <dd>{formatDate(data.date)}</dd>
+                <dd>
+                  {formatDate(
+                    data.date,
+                    { dateStyle: 'long', timeStyle: 'short' },
+                    data.timezone,
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <Clock aria-hidden="true" size={17} /> Finalización
+                </dt>
+                <dd>
+                  {data.ends_at
+                    ? formatDate(
+                        data.ends_at,
+                        { dateStyle: 'long', timeStyle: 'short' },
+                        data.timezone,
+                      )
+                    : 'No definida'}
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <Clock aria-hidden="true" size={17} /> Zona horaria
+                </dt>
+                <dd>{formatEventTimeZone(data.timezone)}</dd>
               </div>
               <div>
                 <dt>

@@ -33,8 +33,12 @@ frontend/src/
 
 ### API
 
-- `lib/api.ts`: base URL, `fetch`, JSON, errores.
+- `lib/api.ts`: base URL, `fetch`, JSON, errores, access token en `Authorization`, ID token en `X-Cognito-Id-Token` solo en `POST /auth/profile` e `Idempotency-Key` en operaciones críticas.
+- `lib/idempotency.ts`: generación de claves por acción, con `crypto.randomUUID` y fallback.
 - `lib/types.ts`: contratos de cuenta, evento, reserva, tiquete, empresa, finanzas, reseña y perfil.
+- `lib/auth-config.ts`: selección `local`/`cognito` y validación del ambiente del frontend.
+- `lib/local-auth.ts`: token local en `sessionStorage` (solo desarrollo).
+- `lib/cognito.ts`: OAuth PKCE, callback, refresh, logout y selección del proveedor Google contra Cognito.
 - `lib/errors.ts`: interpretación de `detail` de FastAPI, errores por campo y mensajes de red.
 - `lib/queryKeys.ts`: claves de caché.
 - `hooks/events.ts`, `hooks/bookings.ts`, `hooks/company.ts`, `hooks/community.ts`: consultas y mutaciones.
@@ -44,9 +48,12 @@ Ningún componente llama a `fetch`. Las mutaciones invalidan las claves afectada
 ### Estado
 
 - **Servidor:** TanStack Query. Se comparte entre rutas y se invalida después de cada mutación.
-- **Sesión:** contexto de React con persistencia en `localStorage`. Guarda solo la cuenta; no guarda datos de negocio. No es autenticación.
+- **Sesión:** contexto de React con proveedor `local` o `cognito`. En local se elige una identidad fija y el token se guarda en `sessionStorage`. En Cognito se usa OAuth PKCE con `state` y `nonce`; el access token y el ID token viven en memoria, el refresh token en `sessionStorage` y el `nonce` se elimina al completar el intercambio. El perfil se consulta en `/auth/me` y nunca se usa `localStorage` para identidad ni permisos. «Continuar con Google» se muestra solo con `VITE_COGNITO_GOOGLE_ENABLED=true` y usa `identity_provider=Google` en el authorize de Cognito.
 - **Notificaciones:** contexto con cola máxima de tres avisos y `aria-live`.
 - **Formularios:** estado local con validación explícita antes de enviar. Los errores del servidor se muestran junto al campo cuando FastAPI devuelve `loc`.
+- **Idempotencia:** `hooks/useIdempotencyKey.ts` conserva un UUID por alcance lógico. Un reintento de la misma acción reutiliza la clave; una acción distinta genera otra. La clave se descarta al confirmar el éxito y no se guarda en `localStorage`.
+- **Ciclo de vida:** el backend envía `is_started`, `is_finished`, `ends_at`, `timezone`, `can_cancel`, `can_attend` y sus motivos. El panel del cliente oculta la cancelación fuera de plazo; la mesa de empresa oculta la asistencia fuera de ventana. El diálogo de cancelación acepta un motivo opcional. El frontend no replica las reglas.
+- **Zonas horarias:** el formulario de evento pide inicio, finalización y zona IANA. Las horas se envían como hora local de pared y el backend las interpreta; las fechas se muestran con el `timeZone` del evento. Los eventos antiguos sin zona se muestran en UTC con la indicación de que no está definida.
 
 ### Rutas
 
@@ -56,6 +63,8 @@ Ningún componente llama a `fetch`. Las mutaciones invalidan las claves afectada
 | `/eventos` | `EventsPage` |
 | `/eventos/:eventId` | `EventDetailPage` |
 | `/ingresar` | `AuthPage` |
+| `/auth/callback` | `AuthCallbackPage` |
+| `/completar-perfil` | `ProfileCompletionPage` |
 | `/panel` | `ClientPage` |
 | `/perfil` | `AccountProfilePage` |
 | `/perfiles/:userId` | `PublicProfilePage` |
@@ -91,7 +100,7 @@ Las fuentes se empaquetan con `@fontsource` para que el build no dependa de Goog
 - **Sin éxito simulado.** Cada acción envía una petición. Si el backend falla, se muestra el error y no se cambia el estado local como si hubiera funcionado.
 - **Estados diseñados.** Carga con esqueletos, vacío con acción, error con reintento, confirmación con consecuencia y notificación con tono.
 - **Tiquete propio.** El código se presenta como un comprobante, con talón, sello de estado y diseño de impresión.
-- **Identidad por cuenta, no contraseña.** La interfaz explica que no hay autenticación real y permite recuperar la sesión con el ID.
+- **Identidad verificada, no UUID.** En local se elige una identidad definida en el backend; en producción se delega en Cognito. La interfaz muestra los estados de configuración y sesión y no permite recuperar una cuenta pegando un identificador. Google es una opción del mismo flujo Cognito, no un callback ni un SDK paralelo.
 
 ## Accesibilidad
 
@@ -106,13 +115,18 @@ Las fuentes se empaquetan con `@fontsource` para que el build no dependa de Goog
 
 - `pnpm --dir frontend typecheck`: TypeScript estricto.
 - `pnpm --dir frontend build`: Vite.
-- `tests/e2e-app.js`: 10 flujos con Playwright, API real y dos contextos de navegador (empresa y cliente). Cubre registro, publicación, reserva, tiquete, cancelación, favoritos, perfil, asistencia, reseña, gasto, finanzas, 404 y responsive.
+- `tests/oidc-nonce.test.mts` y `tests/auth-request.test.mts`: pruebas unitarias locales de generación/validación de `nonce`, selección de Google, bandera de configuración y política que envía el ID token solo a `POST /auth/profile`. Se ejecutan con `test:unit`, sin Cognito, y requieren Node.js 22.6 o superior por `--experimental-strip-types`.
+- `tests/e2e-auth-local.js`: flujo de autenticación local con Playwright. Requiere API y frontend en marcha.
 
 ## Limitaciones
 
-- No hay autenticación ni autorización.
+- En local se usa el proveedor de desarrollo; en staging/producción se exige Cognito configurado.
 - No hay carga de imágenes; se usa una URL.
 - No hay edición ni despublicación de eventos.
 - No hay servicios adicionales, comunidad, seguimiento, monedas ni catálogo geográfico remoto.
 - El servidor de producción debe configurar fallback SPA a `index.html`.
-- Los datos del backend se pierden al reiniciar.
+- En local los datos persisten en SQLite; en AWS el adaptador DynamoDB está pendiente de validar.
+- La clave de idempotencia se pierde al recargar la página; un reintento manual posterior se considera una acción nueva.
+- No hay panel administrativo; la excepción de cancelación administrativa se ejerce por API.
+- No hay vista de notificaciones. El Outbox se consulta y procesa con el comando local `python -m app.cli.notifications`.
+- `ApiError` conserva `correlationId` desde `X-Correlation-ID`; no se muestra por defecto para no alterar los mensajes actuales ni añadir ruido visual.

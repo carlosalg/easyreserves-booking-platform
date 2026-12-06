@@ -43,7 +43,7 @@ export function EventTable({
         <tbody>
           {events.map((event) => {
             const occupancy = event.capacity > 0 ? Math.round((event.reserved / event.capacity) * 100) : 0
-            const days = daysUntil(event.date)
+            const days = daysUntil(event.date, event.timezone)
             return (
               <tr key={event.id}>
                 <td>
@@ -60,7 +60,9 @@ export function EventTable({
                   </div>
                 </td>
                 <td>
-                  <span className="table-date">{formatDate(event.date, { dateStyle: 'medium' })}</span>
+                  <span className="table-date">
+                    {formatDate(event.date, { dateStyle: 'medium' }, event.timezone)}
+                  </span>
                   <span className="table-sub">
                     {days < 0 ? 'Ya ocurrió' : days === 0 ? 'Hoy' : `En ${days} días`}
                   </span>

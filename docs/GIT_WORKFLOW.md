@@ -4,9 +4,7 @@
 
 Remoto oficial: [carlosalg/easyreserves-booking-platform](https://github.com/carlosalg/easyreserves-booking-platform).
 
-La rama principal es `main`. No se trabaja directamente sobre ella.
-
-La rama `chore/project-foundation` se creó a partir de `origin/main` para incorporar el proyecto local sin perder el historial remoto. Antes de publicarla hay que revisar las diferencias con los archivos que ya existían en `main`.
+La rama principal es `main`. No se trabaja directamente sobre ella. Cada cambio se desarrolla en una rama creada desde `main` y se integra mediante Pull Request.
 
 ## Ramas
 
@@ -26,28 +24,42 @@ La rama parte de `main` actualizado. No se crean todas las ramas por adelantado.
 
 ## Commits
 
-Formato obligatorio:
+Formato obligatorio para los commits posteriores al commit de integración de la versión base:
 
 ```text
-tipo(alcance): Nombre Apellido - descripción del cambio
+<type>(<scope>): <Contributor Name> - <description in English>
 ```
 
 Ejemplos:
 
 ```text
-feat(bookings): Emilson Oviedo - implementar flujo de reservas
-fix(bookings): Carlos Pérez - corregir validación de disponibilidad
-refactor(backend): Emilson Oviedo - separar rutas y servicios
-docs(readme): Carlos Pérez - actualizar instrucciones de instalación
+feat(bookings): Emilson Oviedo - implement booking cancellation flow
+fix(backend): Carlos Pérez - correct booking validation
+refactor(frontend): Diego López - simplify reservation components
+docs(readme): Emilson Oviedo - update setup instructions
+```
+
+El commit de integración de la versión base conserva el mensaje acordado:
+
+```text
+feat: establish the EasyReserves base application
 ```
 
 Reglas:
 
-- Usar el nombre y apellido real de quien hace el cambio.
-- No inventar la identidad ni atribuirse trabajo ajeno.
-- Descripciones breves, claras y en español.
+- Usar Conventional Commits.
+- Escribir el tipo, el ámbito y la descripción en inglés.
+- Usar el tipo en minúsculas.
+- Conservar el nombre real del integrante responsable, sin traducirlo.
+- No inventar nombres ni atribuir autorías retrospectivamente.
+- Descripciones breves, claras y sin punto final.
+- Describir el cambio, no quién lo realizó fuera del nombre del formato.
 - Un commit por cambio coherente.
 - No mezclar funcionalidades sin relación.
+
+Tipos principales: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build` y `ci`.
+
+La convención aplica únicamente a commits futuros. No se reescriben commits anteriores con rebase, amend, filter-branch ni operaciones equivalentes.
 
 La identidad se configura en el repositorio local:
 

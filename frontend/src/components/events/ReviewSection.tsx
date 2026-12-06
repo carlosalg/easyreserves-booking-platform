@@ -23,7 +23,7 @@ export function ReviewSection({ eventId, user }: { eventId: string; user: Accoun
   const { push } = useToast()
   const reviews = useReviews(eventId)
   const bookings = useClientBookings(user?.role === 'CLIENT' ? user.id : undefined)
-  const mutation = useCreateReview(eventId, user?.id)
+  const mutation = useCreateReview(eventId)
   const [stars, setStars] = useState(5)
   const [comment, setComment] = useState('')
   const [error, setError] = useState<string | null>(null)

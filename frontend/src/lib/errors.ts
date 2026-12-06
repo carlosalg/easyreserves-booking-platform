@@ -5,12 +5,19 @@ export interface FieldErrors {
 export class ApiError extends Error {
   readonly status: number
   readonly fieldErrors: FieldErrors
+  readonly correlationId?: string
 
-  constructor(status: number, message: string, fieldErrors: FieldErrors = {}) {
+  constructor(
+    status: number,
+    message: string,
+    fieldErrors: FieldErrors = {},
+    correlationId?: string,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.fieldErrors = fieldErrors
+    this.correlationId = correlationId
   }
 }
 
@@ -33,11 +40,15 @@ function isValidationItem(value: unknown): value is FastApiValidationItem {
   return typeof value === 'object' && value !== null && 'msg' in value
 }
 
-export function apiErrorFrom(status: number, payload: unknown): ApiError {
+export function apiErrorFrom(
+  status: number,
+  payload: unknown,
+  correlationId?: string,
+): ApiError {
   if (typeof payload === 'object' && payload !== null && 'detail' in payload) {
     const detail = (payload as { detail: unknown }).detail
     if (typeof detail === 'string') {
-      return new ApiError(status, detail)
+      return new ApiError(status, detail, {}, correlationId)
     }
     if (Array.isArray(detail) && detail.every(isValidationItem)) {
       const fieldErrors: FieldErrors = {}
@@ -49,13 +60,28 @@ export function apiErrorFrom(status: number, payload: unknown): ApiError {
         }
       }
       const first = Object.values(fieldErrors)[0]
-      return new ApiError(status, first ?? 'Revisa los datos del formulario.', fieldErrors)
+      return new ApiError(
+        status,
+        first ?? 'Revisa los datos del formulario.',
+        fieldErrors,
+        correlationId,
+      )
     }
   }
   if (status >= 500) {
-    return new ApiError(status, 'El servidor no pudo completar la operación. Inténtalo de nuevo.')
+    return new ApiError(
+      status,
+      'El servidor no pudo completar la operación. Inténtalo de nuevo.',
+      {},
+      correlationId,
+    )
   }
-  return new ApiError(status, 'No se pudo completar la operación.')
+  return new ApiError(
+    status,
+    'No se pudo completar la operación.',
+    {},
+    correlationId,
+  )
 }
 
 export function errorMessage(error: unknown): string {

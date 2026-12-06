@@ -1,0 +1,231 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+      - 'chore/**'
+      - 'feat/**'
+      - 'fix/**'
+      - 'refactor/**'
+      - 'docs/**'
+      - 'test/**'
+      - 'ci/**'
+      - 'perf/**'
+      - 'build/**'
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: '3.11'
+  NODE_VERSION: '22'
+  PNPM_VERSION: '11.4.0'
+  UV_VERSION: '0.11.x'
+  TERRAFORM_VERSION: '1.17.2'
+  SAM_CLI_VERSION: '1.120.0'
+
+jobs:
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: local
+      AUTH_PROVIDER: local
+      PERSISTENCE_PROVIDER: sqlite
+      SQLITE_PATH: ':memory:'
+      NOTIFICATION_PROVIDER: local
+      METRICS_PROVIDER: local
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Compile Python package
+        run: uv run --frozen python -m compileall -q app
+
+      - name: Backend tests
+        run: uv run --frozen pytest -q
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install locked dependencies
+        run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --dir frontend typecheck
+
+      - name: Build frontend
+        run: pnpm --dir frontend build
+
+  terraform:
+    name: Terraform ${{ matrix.root }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        root:
+          - iac/bootstrap/state
+          - iac/shared/oidc
+          - iac/environments/staging
+          - iac/environments/production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Check Terraform formatting
+        working-directory: iac
+        run: terraform fmt -check -recursive
+
+      # El backend remoto no se usa en CI. No hay apply, plan ni destroy.
+      - name: Init providers without backend
+        working-directory: ${{ matrix.root }}
+        run: terraform init -backend=false -input=false -lockfile=readonly
+
+      - name: Validate Terraform configuration
+        working-directory: ${{ matrix.root }}
+        run: terraform validate
+
+  sam:
+    name: SAM static validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install SAM CLI
+        run: pip install "aws-sam-cli==${{ env.SAM_CLI_VERSION }}"
+
+      - name: Validate SAM template
+        run: sam validate --template infrastructure/template.yaml
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  e2e:
+    name: Local E2E
+    if: github.event_name != 'workflow_call'
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: local
+      AUTH_PROVIDER: local
+      PERSISTENCE_PROVIDER: sqlite
+      SQLITE_PATH: ':memory:'
+      NOTIFICATION_PROVIDER: local
+      METRICS_PROVIDER: local
+      VITE_APP_ENV: local
+      VITE_AUTH_PROVIDER: local
+      VITE_API_URL: http://127.0.0.1:8000
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Install frontend and test dependencies
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend/tests install --frozen-lockfile
+
+      - name: Build frontend for preview
+        run: pnpm --dir frontend build
+
+      - name: Install Chromium
+        run: pnpm --dir frontend/tests exec playwright install --with-deps chromium
+
+      - name: Start local services
+        run: |
+          (cd backend && uv run --frozen uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/easyreserves-api.log 2>&1) &
+          (pnpm --dir frontend exec vite preview --host 127.0.0.1 --port 4173 > /tmp/easyreserves-web.log 2>&1) &
+          for attempt in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health > /dev/null \
+              && curl -sf http://127.0.0.1:4173/ > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/easyreserves-api.log /tmp/easyreserves-web.log
+          exit 1
+
+      - name: Run E2E
+        env:
+          APP_URL: http://127.0.0.1:4173
+          API_URL: http://127.0.0.1:8000
+        run: pnpm --dir frontend/tests test

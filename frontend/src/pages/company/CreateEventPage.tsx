@@ -6,10 +6,9 @@ import { useToast } from '../../state/toast'
 import { useCreateEvent } from '../../hooks/events'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { errorMessage } from '../../lib/errors'
-import { toDateTimeLocal } from '../../lib/format'
+import { defaultEventTimeZone, eventTimeZones } from '../../lib/timezones'
 import {
   firstError,
-  futureDateTime,
   isUrl,
   minLength,
   nonNegativeNumber,
@@ -40,7 +39,9 @@ export function CreateEventPage() {
   const mutation = useCreateEvent()
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState('')
-  const [date, setDate] = useState('')
+  const [startsAt, setStartsAt] = useState('')
+  const [endsAt, setEndsAt] = useState('')
+  const [timezone, setTimezone] = useState(defaultEventTimeZone)
   const [city, setCity] = useState(user?.city ?? '')
   const [zone, setZone] = useState(user?.zone ?? '')
   const [price, setPrice] = useState('')
@@ -52,7 +53,6 @@ export function CreateEventPage() {
   const [formError, setFormError] = useState<string | null>(null)
 
   usePageTitle('Crear evento')
-  const minimumDate = toDateTimeLocal(new Date(Date.now() + 60 * 60 * 1000))
 
   useEffect(() => {
     setImageFailed(false)
@@ -66,7 +66,13 @@ export function CreateEventPage() {
     const nextErrors = {
       title: minLength(title, 3, 'El nombre'),
       category: required(category, 'La categoría'),
-      date: futureDateTime(date),
+      starts_at: required(startsAt, 'El inicio'),
+      ends_at: required(endsAt, 'La finalización'),
+      ends_at_order:
+        startsAt && endsAt && endsAt <= startsAt
+          ? 'La finalización debe ser posterior al inicio.'
+          : null,
+      timezone: required(timezone, 'La zona horaria'),
       city: required(city, 'La ciudad'),
       capacity: positiveInteger(capacity, 'El cupo total'),
       price: nonNegativeNumber(price, 'El precio'),
@@ -80,10 +86,11 @@ export function CreateEventPage() {
     }
     mutation.mutate(
       {
-        company_id: user.id,
         title: title.trim(),
         category,
-        date: new Date(date).toISOString(),
+        starts_at: startsAt,
+        ends_at: endsAt,
+        timezone,
         city: city.trim(),
         country: user.country,
         department: user.department,
@@ -112,7 +119,7 @@ export function CreateEventPage() {
       </Link>
       <CompanyPageHeader
         title="Crear evento"
-        description="Publica la información esencial. La fecha debe ser futura y el cupo mayor que cero."
+        description="Publica la información esencial. El inicio y la finalización deben ser futuros; el cupo, mayor que cero."
       />
 
       <form className="event-form" onSubmit={submit} noValidate>
@@ -144,15 +151,49 @@ export function CreateEventPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Fecha y hora" htmlFor="event-date" error={errors.date} required>
+            <Field label="Inicio" htmlFor="event-starts" error={errors.starts_at} required>
               <Input
-                id="event-date"
+                id="event-starts"
                 type="datetime-local"
-                value={date}
-                min={minimumDate}
-                onChange={(event) => setDate(event.target.value)}
-                invalid={Boolean(errors.date)}
+                value={startsAt}
+                onChange={(event) => setStartsAt(event.target.value)}
+                invalid={Boolean(errors.starts_at)}
               />
+            </Field>
+            <Field
+              label="Finalización"
+              htmlFor="event-ends"
+              error={errors.ends_at ?? errors.ends_at_order}
+              required
+            >
+              <Input
+                id="event-ends"
+                type="datetime-local"
+                value={endsAt}
+                min={startsAt || undefined}
+                onChange={(event) => setEndsAt(event.target.value)}
+                invalid={Boolean(errors.ends_at || errors.ends_at_order)}
+              />
+            </Field>
+            <Field
+              label="Zona horaria"
+              htmlFor="event-timezone"
+              error={errors.timezone}
+              hint="Las horas se interpretan en esta zona IANA."
+              required
+            >
+              <Select
+                id="event-timezone"
+                value={timezone}
+                onChange={(event) => setTimezone(event.target.value)}
+                invalid={Boolean(errors.timezone)}
+              >
+                {eventTimeZones.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
             </Field>
             <Field label="Ciudad" htmlFor="event-city" error={errors.city} required>
               <Input

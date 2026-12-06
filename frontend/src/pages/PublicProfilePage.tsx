@@ -127,7 +127,12 @@ export function PublicProfilePage() {
                     <span>
                       <strong>{event.title}</strong>
                       <small>
-                        {event.city} · {formatDate(event.date, { dateStyle: 'medium' })}
+                        {event.city} ·{' '}
+                        {formatDate(
+                          event.date,
+                          { dateStyle: 'medium' },
+                          event.timezone,
+                        )}
                       </small>
                     </span>
                     <Badge tone="success">Asistió</Badge>

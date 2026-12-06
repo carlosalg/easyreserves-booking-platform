@@ -38,7 +38,23 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
         <dl className="ticket__details">
           <div>
             <dt>Fecha</dt>
-            <dd>{formatDate(ticket.event_date)}</dd>
+            <dd>
+              {formatDate(ticket.event_date, undefined, ticket.event_timezone)}
+              {' · '}
+              {ticket.event_timezone ?? 'UTC (zona no definida)'}
+            </dd>
+          </div>
+          <div>
+            <dt>Finaliza</dt>
+            <dd>
+              {ticket.event_ends_at
+                ? formatDate(
+                    ticket.event_ends_at,
+                    { dateStyle: 'long', timeStyle: 'short' },
+                    ticket.event_timezone,
+                  )
+                : 'No definida'}
+            </dd>
           </div>
           <div>
             <dt>Ciudad</dt>

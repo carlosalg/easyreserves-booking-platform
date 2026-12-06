@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,22 +138,23 @@ console.log('API:      http://127.0.0.1:8000')
 console.log('Frontend: http://127.0.0.1:5173')
 console.log('Detén ambos procesos con Ctrl+C.')
 
-start(
-  'api',
-  'uv',
-  [
-    'run',
-    '--frozen',
-    'uvicorn',
-    'app.main:app',
-    '--reload',
-    '--host',
-    '127.0.0.1',
-    '--port',
-    '8000',
-  ],
-  apiDir,
-)
+const apiArgs = [
+  'run',
+  '--frozen',
+  'uvicorn',
+  'app.main:app',
+  '--reload',
+  '--host',
+  '127.0.0.1',
+  '--port',
+  '8000',
+]
+const rootEnvFile = join(root, '.env')
+if (existsSync(rootEnvFile)) {
+  apiArgs.push('--env-file', rootEnvFile)
+}
+
+start('api', 'uv', apiArgs, apiDir)
 
 const webCommand = isWindows ? process.env.ComSpec || 'cmd.exe' : 'pnpm'
 const webArgs = isWindows ? ['/d', '/s', '/c', 'pnpm dev'] : ['dev']

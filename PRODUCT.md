@@ -50,7 +50,7 @@ El producto debe transmitir confianza, cercanía, energía y facilidad de uso. L
 
 ## Alcance real de esta versión
 
-La aplicación es un prototipo local. El backend guarda los datos en memoria y los pierde al reiniciar. La sesión se guarda en el navegador y se identifica por el ID de la cuenta; no hay contraseña, token ni autorización real. Los pagos, la persistencia compartida, las notificaciones y el despliegue en AWS no están implementados.
+La aplicación es un prototipo local. El backend persiste en SQLite durante el desarrollo y tiene un adaptador DynamoDB preparado para staging/producción. En desarrollo se elige una identidad local (`CLIENT`, `COMPANY` o `ADMIN`) y el backend emite un JWT firmado; en staging/producción se usa Cognito y se exige un grupo reconocido. El User Pool y la tabla DynamoDB reales todavía deben configurarse. Los pagos, las notificaciones y el despliegue en AWS no están implementados.
 
 Las funcionalidades de hospedaje, transporte, vinculaciones entre empresas, seguimiento entre perfiles, catálogo geográfico remoto, conversión de monedas y edición de eventos no están disponibles en la API actual. No se muestran como si funcionaran. El detalle está en [docs/STATUS.md](docs/STATUS.md).
 

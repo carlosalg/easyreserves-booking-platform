@@ -18,11 +18,7 @@ export function SiteFooter() {
           <div>
             <h2>Explorar</h2>
             <Link to="/eventos">Cartelera</Link>
-            <Link
-              to={
-                user?.role === 'COMPANY' ? '/empresa/eventos' : '/ingresar?modo=registro&rol=COMPANY'
-              }
-            >
+            <Link to={user?.role === 'COMPANY' ? '/empresa/eventos' : '/ingresar'}>
               Publicar eventos
             </Link>
             <Link to="/perfil">Mi perfil</Link>
@@ -31,16 +27,27 @@ export function SiteFooter() {
             <h2>Cuenta</h2>
             {user ? (
               <>
-                <Link to={user.role === 'COMPANY' ? '/empresa' : '/panel'}>
-                  {user.role === 'COMPANY' ? 'Panel de empresa' : 'Mi panel'}
+                <Link
+                  to={
+                    user.role === 'COMPANY'
+                      ? '/empresa'
+                      : user.role === 'CLIENT'
+                        ? '/panel'
+                        : '/perfil'
+                  }
+                >
+                  {user.role === 'COMPANY'
+                    ? 'Panel de empresa'
+                    : user.role === 'CLIENT'
+                      ? 'Mi panel'
+                      : 'Mi cuenta'}
                 </Link>
                 <Link to="/perfil">Datos de la cuenta</Link>
               </>
             ) : (
               <>
                 <Link to="/ingresar">Ingresar</Link>
-                <Link to="/ingresar?modo=registro">Crear cuenta</Link>
-                <Link to="/ingresar?modo=identificar">Usar identificador</Link>
+                <Link to="/ingresar">Crear cuenta</Link>
               </>
             )}
           </div>

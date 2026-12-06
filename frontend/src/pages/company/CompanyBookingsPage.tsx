@@ -76,7 +76,7 @@ export function CompanyBookingsPage() {
     <div className="company-page">
       <CompanyPageHeader
         title="Reservas"
-        description="Todas las reservas de tus eventos. Confirma la asistencia el día del evento."
+        description="Todas las reservas de tus eventos. La asistencia se confirma dentro de la ventana permitida."
       />
 
       <div className="booking-toolbar">

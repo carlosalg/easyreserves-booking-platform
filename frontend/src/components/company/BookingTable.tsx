@@ -60,7 +60,11 @@ export function BookingTable({
                   <span className="table-strong">{booking.event?.title ?? 'Evento'}</span>
                   <span className="table-sub">
                     {booking.event
-                      ? formatDate(booking.event.date, { dateStyle: 'medium' })
+                      ? formatDate(
+                          booking.event.date,
+                          { dateStyle: 'medium' },
+                          booking.event.timezone,
+                        )
                       : 'Sin fecha'}
                   </span>
                 </td>
@@ -77,7 +81,7 @@ export function BookingTable({
               <td>{formatCurrency(booking.total, booking.event?.currency ?? 'COP')}</td>
               <td>
                 <div className="table-actions">
-                  {onAttend && booking.status === 'CONFIRMED' ? (
+                  {onAttend && booking.status === 'CONFIRMED' && booking.can_attend ? (
                     <Button
                       size="sm"
                       variant="outline"
@@ -86,6 +90,10 @@ export function BookingTable({
                     >
                       Marcar asistencia
                     </Button>
+                  ) : onAttend && booking.status === 'CONFIRMED' ? (
+                    <span className="section-note">
+                      {booking.attendance_blocked_reason ?? 'Asistencia no disponible'}
+                    </span>
                   ) : null}
                   <Link to={`/tiquete/${booking.id}`} className="table-action">
                     Tiquete

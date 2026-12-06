@@ -9,6 +9,8 @@ import { HomePage } from './pages/HomePage'
 import { EventsPage } from './pages/EventsPage'
 import { EventDetailPage } from './pages/EventDetailPage'
 import { AuthPage } from './pages/AuthPage'
+import { AuthCallbackPage } from './pages/AuthCallbackPage'
+import { ProfileCompletionPage } from './pages/ProfileCompletionPage'
 import { ClientPage } from './pages/ClientPage'
 import { TicketPage } from './pages/TicketPage'
 import { AccountProfilePage } from './pages/AccountProfilePage'
@@ -47,6 +49,8 @@ export default function App() {
                 <Route path="eventos" element={<EventsPage />} />
                 <Route path="eventos/:eventId" element={<EventDetailPage />} />
                 <Route path="ingresar" element={<AuthPage />} />
+                <Route path="auth/callback" element={<AuthCallbackPage />} />
+                <Route path="completar-perfil" element={<ProfileCompletionPage />} />
                 <Route path="panel" element={<ClientPage />} />
                 <Route path="perfil" element={<AccountProfilePage />} />
                 <Route path="perfiles/:userId" element={<PublicProfilePage />} />

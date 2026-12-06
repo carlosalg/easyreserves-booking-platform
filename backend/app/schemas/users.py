@@ -1,6 +1,8 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.identity import is_valid_email, normalize_email
 
 
 class UserUpdate(BaseModel):
@@ -21,6 +23,14 @@ class UserIn(BaseModel):
     name: str
     email: str
     role: Literal["CLIENT", "COMPANY"]
+
+    @field_validator("email")
+    @classmethod
+    def normalize_and_validate_email(cls, value: str) -> str:
+        normalized = normalize_email(value)
+        if not is_valid_email(normalized):
+            raise ValueError("El correo electrónico no es válido.")
+        return normalized
     country: str
     country_code: str | None = None
     department: str

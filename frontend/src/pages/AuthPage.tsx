@@ -1,189 +1,382 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, KeyRound, ShieldAlert } from 'lucide-react'
-import { useMutation } from '@tanstack/react-query'
-import { api } from '../lib/api'
-import { ApiError, errorMessage } from '../lib/errors'
-import type { RegisterPayload, Role } from '../lib/types'
-import { firstError, required, validEmail, minLength } from '../lib/validation'
-import { safeNextPath, useSession } from '../state/session'
-import { useToast } from '../state/toast'
+import { useRef, useState } from 'react'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowRight, Building2, LogIn, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
 import { usePageTitle } from '../hooks/usePageTitle'
+import { authConfigError, isCognitoAuth, isLocalAuth } from '../lib/auth-config'
+import { isGoogleAuthEnabled } from '../lib/cognito'
+import type { CognitoLoginProvider } from '../lib/cognito'
+import { safeNextPath, useSession } from '../state/session'
 import { Button } from '../components/ui/Button'
-import { Field } from '../components/ui/Field'
-import { Input } from '../components/ui/Input'
-import { Select } from '../components/ui/Select'
-import { Textarea } from '../components/ui/Textarea'
+import { Loading } from '../components/ui/Loading'
 
-type Mode = 'registro' | 'identificar'
+const roleLabels = {
+  CLIENT: 'Cliente',
+  COMPANY: 'Empresa',
+  ADMIN: 'Administración',
+} as const
 
-interface RegisterFields {
-  name: string
-  email: string
-  country: string
-  department: string
-  city: string
-  zone: string
-  bio: string
-  owner_name: string
-  tax_id: string
-  currency: string
-}
+const roleIcons = {
+  client: UserRound,
+  company: Building2,
+  admin: ShieldCheck,
+} as const
 
-const emptyFields: RegisterFields = {
-  name: '',
-  email: '',
-  country: 'Colombia',
-  department: '',
-  city: '',
-  zone: '',
-  bio: '',
-  owner_name: '',
-  tax_id: '',
-  currency: 'COP',
+function GoogleIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      height="18"
+      viewBox="0 0 18 18"
+      width="18"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.909c1.702-1.567 2.683-3.874 2.683-6.614z"
+        fill="#4285F4"
+      />
+      <path
+        d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.909-2.259c-.806.54-1.837.86-3.047.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"
+        fill="#34A853"
+      />
+      <path
+        d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"
+        fill="#FBBC05"
+      />
+      <path
+        d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"
+        fill="#EA4335"
+      />
+    </svg>
+  )
 }
 
 export function AuthPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { user, setSession, clearSession } = useSession()
-  const { push } = useToast()
-  const nextParam = searchParams.get('next')
-  const modeParam = searchParams.get('modo')
-  const roleParam = searchParams.get('rol')
-  const initialMode: Mode = modeParam === 'identificar' ? 'identificar' : 'registro'
-  const [mode, setMode] = useState<Mode>(initialMode)
-  const [role, setRole] = useState<Role>(roleParam === 'COMPANY' ? 'COMPANY' : 'CLIENT')
-  const [fields, setFields] = useState<RegisterFields>(emptyFields)
-  const [errors, setErrors] = useState<Record<string, string | null>>({})
-  const [formError, setFormError] = useState<string | null>(null)
-  const [accountId, setAccountId] = useState('')
+  const {
+    user,
+    status,
+    error,
+    provider,
+    localIdentities,
+    login,
+    loginLocal,
+    logout,
+    clearSession,
+  } = useSession()
+  const next = safeNextPath(searchParams.get('next'), '/panel')
+  const [redirecting, setRedirecting] = useState<
+    'signin' | 'signup' | 'google' | null
+  >(null)
+  const redirectingRef = useRef(false)
 
-  usePageTitle(mode === 'identificar' ? 'Ingresar' : 'Crear cuenta')
-
-  useEffect(() => {
-    setMode(modeParam === 'identificar' ? 'identificar' : 'registro')
-    setRole(roleParam === 'COMPANY' ? 'COMPANY' : 'CLIENT')
-  }, [modeParam, roleParam])
-
-  const register = useMutation({
-    mutationFn: (payload: RegisterPayload) => api.register(payload),
-    onSuccess: (account) => {
-      setSession(account)
-      push('success', 'Cuenta creada', 'Ya puedes reservar y gestionar tu actividad.')
-      navigate(
-        safeNextPath(nextParam, account.role === 'COMPANY' ? '/empresa' : '/panel'),
-        { replace: true },
-      )
-    },
-    onError: (error) => {
-      if (error instanceof ApiError) {
-        setErrors((current) => ({ ...current, ...error.fieldErrors }))
-      }
-      setFormError(errorMessage(error))
-    },
-  })
-
-  const identify = useMutation({
-    mutationFn: (userId: string) => api.getAccount(userId.trim()),
-    onSuccess: (account) => {
-      setSession(account)
-      push('success', 'Cuenta recuperada', `Sesión iniciada como ${account.name}.`)
-      navigate(safeNextPath(nextParam, account.role === 'COMPANY' ? '/empresa' : '/panel'), {
-        replace: true,
-      })
-    },
-    onError: (error) => setFormError(errorMessage(error)),
-  })
-
-  const updateField = (field: keyof RegisterFields, value: string) => {
-    setFields((current) => ({ ...current, [field]: value }))
-    setErrors((current) => ({ ...current, [field]: null }))
-    setFormError(null)
-  }
-
-  const switchMode = (nextMode: Mode) => {
-    setMode(nextMode)
-    setFormError(null)
-    setErrors({})
-  }
-
-  const validate = useMemo(
-    () => () => {
-      const nextErrors: Record<string, string | null> = {
-        name: minLength(fields.name, 2, 'El nombre'),
-        email: validEmail(fields.email),
-        country: required(fields.country, 'El país'),
-        department: required(fields.department, 'El departamento'),
-        city: required(fields.city, 'La ciudad'),
-      }
-      setErrors(nextErrors)
-      return firstError(nextErrors)
-    },
-    [fields],
-  )
-
-  const submitRegister = (event: FormEvent) => {
-    event.preventDefault()
-    setFormError(null)
-    const error = validate()
-    if (error) {
-      setFormError(error)
-      return
+  const startLogin = async (
+    provider: CognitoLoginProvider,
+    action: 'signin' | 'signup' | 'google',
+  ) => {
+    if (redirectingRef.current) return
+    redirectingRef.current = true
+    setRedirecting(action)
+    try {
+      await login(next, provider)
+    } finally {
+      redirectingRef.current = false
+      setRedirecting(null)
     }
-    const payload: RegisterPayload = {
-      name: fields.name.trim(),
-      email: fields.email.trim(),
-      role,
-      country: fields.country.trim(),
-      department: fields.department.trim(),
-      city: fields.city.trim(),
-      zone: fields.zone.trim() || null,
-      bio: fields.bio.trim(),
-      currency: fields.currency,
-      ...(role === 'COMPANY'
-        ? {
-            owner_name: fields.owner_name.trim() || null,
-            tax_id: fields.tax_id.trim() || null,
-          }
-        : {}),
-    }
-    register.mutate(payload)
   }
 
-  const submitIdentify = (event: FormEvent) => {
-    event.preventDefault()
-    setFormError(null)
-    if (!accountId.trim()) {
-      setFormError('Escribe el identificador de la cuenta.')
-      return
-    }
-    identify.mutate(accountId)
+  usePageTitle(status === 'authenticated' ? 'Sesión activa' : 'Ingresar')
+
+  if (status === 'needs-profile') {
+    return <Navigate to={`/completar-perfil?next=${encodeURIComponent(next)}`} replace />
   }
 
-  if (user) {
+  if (status === 'loading') {
+    return (
+      <div className="auth-page">
+        <div className="auth-page__aside">
+          <span className="eyebrow">Acceso</span>
+          <h1>Comprobando tu sesión.</h1>
+          <p>Estamos validando el token con la API antes de mostrarte tu cuenta.</p>
+        </div>
+        <div className="auth-page__form">
+          <Loading label="Validando sesión" />
+        </div>
+      </div>
+    )
+  }
+
+  if (status === 'authenticated' && user) {
     return (
       <div className="auth-page auth-page--active">
         <div className="auth-page__aside">
-          <h1>Sesión activa.</h1>
+          <span className="eyebrow">Sesión activa</span>
+          <h1>Hola, {user.name.split(' ')[0]}.</h1>
           <p>
-            Estás como <strong>{user.name}</strong> ({user.role === 'COMPANY' ? 'empresa' : 'cliente'}).
+            Estás como <strong>{user.name}</strong> ({roleLabels[user.role]}). La identidad y el
+            rol se validan en el backend con el proveedor <code>{provider}</code>.
           </p>
         </div>
         <div className="auth-page__form">
           <h2>¿Qué quieres hacer?</h2>
-          <Link
-            to={user.role === 'COMPANY' ? '/empresa' : '/panel'}
-            className="btn btn--primary btn--lg btn--full"
-          >
-            Ir a mi panel
-          </Link>
+          {user.role === 'COMPANY' ? (
+            <Link to="/empresa" className="btn btn--primary btn--lg btn--full">
+              Ir a la mesa de empresa
+            </Link>
+          ) : user.role === 'CLIENT' ? (
+            <Link to="/panel" className="btn btn--primary btn--lg btn--full">
+              Ir a mi panel
+            </Link>
+          ) : (
+            <p className="auth-page__notice">
+              La cuenta administrativa no usa el panel de empresa. El panel administrativo no está
+              disponible en esta versión.
+            </p>
+          )}
           <Link to="/perfil" className="btn btn--outline btn--full">
-            Ver mi perfil
+            Mi perfil
           </Link>
-          <Button variant="ghost" fullWidth onClick={clearSession}>
-            Cerrar sesión y usar otra cuenta
+          <Link to="/" className="btn btn--ghost btn--full">
+            Volver al sitio
+          </Link>
+          <Button variant="ghost" fullWidth onClick={logout}>
+            Cerrar sesión
           </Button>
+        </div>
+      </div>
+    )
+  }
+
+  if (authConfigError) {
+    return (
+      <div className="auth-page">
+        <div className="auth-page__aside">
+          <span className="eyebrow">Configuración inválida</span>
+          <h1>El proveedor de autenticación no es válido para este ambiente.</h1>
+          <p role="alert">{authConfigError}</p>
+        </div>
+        <div className="auth-page__form">
+          <h2>Revisa las variables del frontend</h2>
+          <p>
+            El proveedor local solo puede activarse con <code>VITE_APP_ENV=local</code>. Staging y
+            producción deben usar <code>VITE_AUTH_PROVIDER=cognito</code>.
+          </p>
+          <Link to="/" className="btn btn--outline btn--full">
+            Volver al inicio
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  if (status === 'unconfigured') {
+    return (
+      <div className="auth-page">
+        <div className="auth-page__aside">
+          <span className="eyebrow">Acceso</span>
+          <h1>La autenticación con Cognito no está configurada.</h1>
+          <p>
+            EasyReserves usa Cognito en staging y producción. Sin las variables del User Pool no se
+            puede iniciar sesión; no hay un modo de acceso falso.
+          </p>
+        </div>
+        <div className="auth-page__form">
+          <h2>Configuración necesaria</h2>
+          <p>
+            Copia <code>frontend/.env.local.example</code> a <code>frontend/.env</code> para
+            desarrollo local, o configura las variables <code>VITE_COGNITO_*</code> y
+            <code> VITE_AUTH_PROVIDER=cognito</code> para un ambiente real.
+          </p>
+          <Link to="/" className="btn btn--outline btn--full">
+            Volver al inicio
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="auth-page">
+        <div className="auth-page__aside">
+          <span className="eyebrow">Acceso</span>
+          <h1>No pudimos completar el inicio de sesión.</h1>
+          <p role="alert">
+            {error ?? 'Revisa la configuración de autenticación e inténtalo de nuevo.'}
+          </p>
+        </div>
+        <div className="auth-page__form">
+          {isLocalAuth ? (
+            <Button variant="primary" size="lg" fullWidth onClick={clearSession}>
+              Volver a elegir identidad
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={redirecting === 'signin'}
+              disabled={redirecting !== null}
+              onClick={() => void startLogin('cognito', 'signin')}
+            >
+              Reintentar
+              <ArrowRight aria-hidden="true" size={18} />
+            </Button>
+          )}
+          <Link to="/" className="btn btn--ghost btn--full">
+            Volver al inicio
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  if (isLocalAuth) {
+    return (
+      <div className="auth-page">
+        <div className="auth-page__aside">
+          <span className="eyebrow">Desarrollo local</span>
+          <h1>Elige una identidad para abrir EasyReserves.</h1>
+          <p>
+            Este selector solo existe en el entorno local, con <code>APP_ENV=local</code>,
+            <code> AUTH_PROVIDER=local</code>, <code>VITE_APP_ENV=local</code> y
+            <code> VITE_AUTH_PROVIDER=local</code>. Los roles se definen en el backend de
+            desarrollo; no puedes escribir un rol libre ni usar este acceso en staging o producción.
+          </p>
+          <ul className="auth-page__list">
+            <li>
+              <ShieldCheck aria-hidden="true" size={16} />
+              El backend emite un JWT local firmado y lo valida en cada petición.
+            </li>
+            <li>
+              <ShieldCheck aria-hidden="true" size={16} />
+              La API sigue exigiendo autenticación y autorización; no se desactivan las rutas.
+            </li>
+          </ul>
+        </div>
+        <div className="auth-page__form">
+          <h2>Identidades de desarrollo</h2>
+          <p>
+            Elige un perfil para probar la aplicación. Los datos de negocio viven en memoria y se
+            pierden al reiniciar el backend.
+          </p>
+          <div className="auth-local-list">
+            {localIdentities.map((identity) => {
+              const Icon = roleIcons[identity.key]
+              return (
+                <button
+                  key={identity.key}
+                  type="button"
+                  className="auth-local-option"
+                  onClick={() => {
+                    void loginLocal(identity.key)
+                      .then(() => {
+                        navigate(
+                          identity.role === 'COMPANY'
+                            ? '/empresa'
+                            : identity.role === 'ADMIN'
+                              ? '/perfil'
+                              : next,
+                          { replace: true },
+                        )
+                      })
+                      .catch(() => undefined)
+                  }}
+                >
+                  <span className="auth-local-option__icon" aria-hidden="true">
+                    <Icon size={18} />
+                  </span>
+                  <span className="auth-local-option__body">
+                    <span className="auth-local-option__role">{roleLabels[identity.role]}</span>
+                    <strong>{identity.name}</strong>
+                    <span>{identity.description}</span>
+                    <small>{identity.email}</small>
+                  </span>
+                  <ArrowRight aria-hidden="true" size={17} />
+                </button>
+              )
+            })}
+          </div>
+          {localIdentities.length === 0 ? (
+            <p className="form-alert" role="alert">
+              No hay identidades locales disponibles. Reinicia el backend local para cargarlas.
+            </p>
+          ) : null}
+        </div>
+      </div>
+    )
+  }
+
+  if (isCognitoAuth) {
+    return (
+      <div className="auth-page">
+        <div className="auth-page__aside">
+          <span className="eyebrow">Acceso</span>
+          <h1>Entra para reservar y gestionar tu actividad.</h1>
+          <p>
+            EasyReserves usa Amazon Cognito. Tu contraseña no pasa por esta aplicación: el backend
+            autoriza con access tokens firmados por el User Pool y valida el ID token solo para los
+            atributos de identidad que necesita.
+          </p>
+          <ul className="auth-page__list">
+            <li>
+              <ShieldCheck aria-hidden="true" size={16} />
+              Sesión validada con firma, emisor, audiencia, scopes y expiración.
+            </li>
+            <li>
+              <ShieldCheck aria-hidden="true" size={16} />
+              Clientes, empresas y administración se separan por grupos de Cognito.
+            </li>
+          </ul>
+        </div>
+        <div className="auth-page__form">
+          <h2>Iniciar sesión</h2>
+          <p>
+            Si todavía no tienes cuenta, crea una desde la pantalla de Cognito. El alta y la
+            contraseña se gestionan allí, no en este formulario.
+          </p>
+          <div className="auth-page__actions">
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={redirecting === 'signin'}
+              disabled={redirecting !== null}
+              onClick={() => void startLogin('cognito', 'signin')}
+            >
+              <LogIn aria-hidden="true" size={18} />
+              Entrar con Cognito
+            </Button>
+            {isGoogleAuthEnabled ? (
+              <Button
+                variant="outline"
+                size="lg"
+                fullWidth
+                loading={redirecting === 'google'}
+                disabled={redirecting !== null}
+                onClick={() => void startLogin('google', 'google')}
+              >
+                <GoogleIcon />
+                Continuar con Google
+              </Button>
+            ) : null}
+            <Button
+              variant="outline"
+              size="lg"
+              fullWidth
+              loading={redirecting === 'signup'}
+              disabled={redirecting !== null}
+              onClick={() => void startLogin('cognito', 'signup')}
+            >
+              <UserPlus aria-hidden="true" size={18} />
+              Crear cuenta
+            </Button>
+          </div>
+          <p className="auth-page__fine">
+            La sesión se guarda en memoria y el refresh token en <code>sessionStorage</code>. No
+            usamos <code>localStorage</code> para decidir identidad ni permisos.
+          </p>
         </div>
       </div>
     )
@@ -191,253 +384,13 @@ export function AuthPage() {
 
   return (
     <div className="auth-page">
-      <aside className="auth-page__aside">
-        <h1>Entra a tu próxima experiencia.</h1>
-        <p>
-          Una cuenta te permite reservar cupos, guardar eventos, recibir recomendaciones y llevar
-          tus tiquetes.
-        </p>
-        <ul className="auth-page__list">
-          <li>Reserva con tu cupo y tu modalidad.</li>
-          <li>Consulta y cancela desde tu panel.</li>
-          <li>Publica eventos si representas una empresa.</li>
-        </ul>
-        <div className="auth-page__notice">
-          <ShieldAlert aria-hidden="true" size={18} />
-          <p>
-            Este es un prototipo local: no hay contraseña ni autenticación real. No uses datos
-            personales sensibles.
-          </p>
-        </div>
-      </aside>
-
       <div className="auth-page__form">
-        <div className="auth-tabs" role="tablist" aria-label="Acceso a la cuenta">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'registro'}
-            className={mode === 'registro' ? 'auth-tab is-active' : 'auth-tab'}
-            onClick={() => switchMode('registro')}
-          >
-            Crear cuenta
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'identificar'}
-            className={mode === 'identificar' ? 'auth-tab is-active' : 'auth-tab'}
-            onClick={() => switchMode('identificar')}
-          >
-            Ya tengo cuenta
-          </button>
-        </div>
-
-        {mode === 'registro' ? (
-          <form onSubmit={submitRegister} noValidate>
-            <fieldset className="role-picker">
-              <legend>Tipo de cuenta</legend>
-              <label className={role === 'CLIENT' ? 'role-option is-active' : 'role-option'}>
-                <input
-                  type="radio"
-                  name="role"
-                  value="CLIENT"
-                  checked={role === 'CLIENT'}
-                  onChange={() => setRole('CLIENT')}
-                />
-                <span>
-                  <strong>Cliente</strong>
-                  <small>Descubre, reserva y guarda experiencias.</small>
-                </span>
-              </label>
-              <label className={role === 'COMPANY' ? 'role-option is-active' : 'role-option'}>
-                <input
-                  type="radio"
-                  name="role"
-                  value="COMPANY"
-                  checked={role === 'COMPANY'}
-                  onChange={() => setRole('COMPANY')}
-                />
-                <span>
-                  <strong>Empresa</strong>
-                  <small>Publica eventos y opera reservas.</small>
-                </span>
-              </label>
-            </fieldset>
-
-            <div className="form-grid">
-              <Field
-                label={role === 'COMPANY' ? 'Nombre de la empresa' : 'Nombre completo'}
-                htmlFor="register-name"
-                error={errors.name}
-                required
-              >
-                <Input
-                  id="register-name"
-                  value={fields.name}
-                  onChange={(event) => updateField('name', event.target.value)}
-                  autoComplete="name"
-                  invalid={Boolean(errors.name)}
-                />
-              </Field>
-              <Field label="Correo electrónico" htmlFor="register-email" error={errors.email} required>
-                <Input
-                  id="register-email"
-                  type="email"
-                  value={fields.email}
-                  onChange={(event) => updateField('email', event.target.value)}
-                  autoComplete="email"
-                  invalid={Boolean(errors.email)}
-                />
-              </Field>
-              <Field label="País" htmlFor="register-country" error={errors.country} required>
-                <Input
-                  id="register-country"
-                  value={fields.country}
-                  onChange={(event) => updateField('country', event.target.value)}
-                  autoComplete="country-name"
-                  invalid={Boolean(errors.country)}
-                />
-              </Field>
-              <Field label="Departamento" htmlFor="register-department" error={errors.department} required>
-                <Input
-                  id="register-department"
-                  value={fields.department}
-                  onChange={(event) => updateField('department', event.target.value)}
-                  autoComplete="address-level1"
-                  invalid={Boolean(errors.department)}
-                />
-              </Field>
-              <Field label="Ciudad" htmlFor="register-city" error={errors.city} required>
-                <Input
-                  id="register-city"
-                  value={fields.city}
-                  onChange={(event) => updateField('city', event.target.value)}
-                  autoComplete="address-level2"
-                  invalid={Boolean(errors.city)}
-                />
-              </Field>
-              <Field
-                label={role === 'COMPANY' ? 'Zona de operación' : 'Zona o barrio'}
-                htmlFor="register-zone"
-                hint="Opcional. Ayuda a ubicar la cuenta."
-              >
-                <Input
-                  id="register-zone"
-                  value={fields.zone}
-                  onChange={(event) => updateField('zone', event.target.value)}
-                />
-              </Field>
-            </div>
-
-            {role === 'COMPANY' ? (
-              <div className="form-grid">
-                <Field label="Representante legal" htmlFor="register-owner" hint="Opcional.">
-                  <Input
-                    id="register-owner"
-                    value={fields.owner_name}
-                    onChange={(event) => updateField('owner_name', event.target.value)}
-                  />
-                </Field>
-                <Field label="NIT o identificación tributaria" htmlFor="register-tax" hint="Opcional.">
-                  <Input
-                    id="register-tax"
-                    value={fields.tax_id}
-                    onChange={(event) => updateField('tax_id', event.target.value)}
-                  />
-                </Field>
-                <Field label="Moneda de operación" htmlFor="register-currency">
-                  <Select
-                    id="register-currency"
-                    value={fields.currency}
-                    onChange={(event) => updateField('currency', event.target.value)}
-                  >
-                    <option value="COP">COP · Peso colombiano</option>
-                    <option value="USD">USD · Dólar</option>
-                    <option value="EUR">EUR · Euro</option>
-                  </Select>
-                </Field>
-              </div>
-            ) : null}
-
-            <Field
-              label="Descripción pública"
-              htmlFor="register-bio"
-              hint="Opcional. Aparece en tu perfil público."
-            >
-              <Textarea
-                id="register-bio"
-                rows={3}
-                maxLength={1200}
-                value={fields.bio}
-                onChange={(event) => updateField('bio', event.target.value)}
-                placeholder={
-                  role === 'COMPANY'
-                    ? 'Qué tipo de experiencias organiza tu empresa.'
-                    : 'Qué tipo de eventos disfrutas.'
-                }
-              />
-            </Field>
-
-            {formError ? (
-              <p className="form-alert" role="alert">
-                {formError}
-              </p>
-            ) : null}
-
-            <Button
-              type="submit"
-              size="lg"
-              fullWidth
-              loading={register.isPending}
-              icon={<ArrowRight size={17} />}
-            >
-              Crear cuenta
-            </Button>
-            <p className="auth-page__fine">
-              Sin contraseña. La sesión se guarda en este navegador y se identifica por el ID de la
-              cuenta.
-            </p>
-          </form>
-        ) : (
-          <form onSubmit={submitIdentify} noValidate>
-            <KeyRound aria-hidden="true" size={26} className="auth-page__key" />
-            <h2>Recupera tu sesión</h2>
-            <p className="auth-page__explain">
-              Si creaste una cuenta en este navegador, tu identificador está en la página de perfil.
-              Pégalo aquí para continuar.
-            </p>
-            <Field
-              label="Identificador de cuenta"
-              htmlFor="account-id"
-              hint="Formato UUID, por ejemplo: 6f0c2f3e-…"
-            >
-              <Input
-                id="account-id"
-                value={accountId}
-                onChange={(event) => {
-                  setAccountId(event.target.value)
-                  setFormError(null)
-                }}
-                placeholder="Pega el identificador"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </Field>
-            {formError ? (
-              <p className="form-alert" role="alert">
-                {formError}
-              </p>
-            ) : null}
-            <Button type="submit" size="lg" fullWidth loading={identify.isPending}>
-              Continuar
-            </Button>
-            <p className="auth-page__fine">
-              Esto no es autenticación: cualquiera que conozca un identificador puede abrir la
-              cuenta. Es una limitación conocida del prototipo.
-            </p>
-          </form>
-        )}
+        <p className="form-alert" role="alert">
+          La configuración de autenticación no está disponible.
+        </p>
+        <Link to="/" className="btn btn--outline btn--full">
+          Volver al inicio
+        </Link>
       </div>
     </div>
   )

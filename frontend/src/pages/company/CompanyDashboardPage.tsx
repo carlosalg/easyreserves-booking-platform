@@ -130,8 +130,9 @@ export function CompanyDashboardPage() {
           <div className="company-next__body">
             <h2>{nextEvent.title}</h2>
             <p>
-              {formatDateParts(nextEvent.date).day} {formatDateParts(nextEvent.date).month} ·{' '}
-              {formatDateParts(nextEvent.date).time} · {nextEvent.city}
+              {formatDateParts(nextEvent.date, nextEvent.timezone).day}{' '}
+              {formatDateParts(nextEvent.date, nextEvent.timezone).month} ·{' '}
+              {formatDateParts(nextEvent.date, nextEvent.timezone).time} · {nextEvent.city}
             </p>
             <div className="company-next__progress">
               <span className="company-next__progress-bar">
@@ -143,9 +144,9 @@ export function CompanyDashboardPage() {
             </div>
             <p className="company-next__countdown">
               Próximo evento ·{' '}
-              {daysUntil(nextEvent.date) === 0
+              {daysUntil(nextEvent.date, nextEvent.timezone) === 0
                 ? 'es hoy'
-                : `faltan ${daysUntil(nextEvent.date)} días`}
+                : `faltan ${daysUntil(nextEvent.date, nextEvent.timezone)} días`}
             </p>
           </div>
           <div className="company-next__actions">

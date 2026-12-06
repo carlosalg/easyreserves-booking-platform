@@ -6,7 +6,7 @@ import { EventPoster } from './EventPoster'
 import { StarRating } from '../ui/StarRating'
 
 export function EventTile({ event }: { event: EventSummary }) {
-  const date = formatDateParts(event.date)
+  const date = formatDateParts(event.date, event.timezone)
   const upcoming = isUpcoming(event.date)
   return (
     <article className="event-tile">

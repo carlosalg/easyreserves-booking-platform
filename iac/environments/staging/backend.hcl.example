@@ -1,0 +1,5 @@
+bucket         = "easyreserves-terraform-state"
+key            = "easyreserves/staging/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "easyreserves-terraform-locks"
+encrypt        = true

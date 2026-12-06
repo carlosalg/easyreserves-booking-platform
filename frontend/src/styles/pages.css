@@ -708,6 +708,13 @@
   font-size: var(--text-2xl);
 }
 
+.auth-page__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
 .auth-page__key {
   color: var(--cobalt);
   margin-bottom: var(--space-1);
@@ -723,6 +730,91 @@
   color: var(--muted);
   font-size: var(--text-xs);
   line-height: 1.5;
+}
+
+.auth-local-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.auth-local-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.auth-local-option:hover {
+  border-color: var(--ink);
+  background: var(--paper-raised);
+}
+
+.auth-local-option:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.auth-local-option__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  background: var(--lime);
+}
+
+.auth-local-option__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.auth-local-option__body strong {
+  font-size: var(--text-base);
+}
+
+.auth-local-option__body span:not(.auth-local-option__role) {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.auth-local-option__body small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.auth-local-option__role {
+  color: var(--cobalt);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 560px) {
+  .auth-local-option {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .auth-local-option > svg {
+    display: none;
+  }
 }
 
 .auth-tabs {

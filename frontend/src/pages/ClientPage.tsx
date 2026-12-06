@@ -32,6 +32,8 @@ import type { Booking, BookingStatus } from '../lib/types'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { Field } from '../components/ui/Field'
+import { Textarea } from '../components/ui/Textarea'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { Loading, Skeleton } from '../components/ui/Loading'
@@ -48,16 +50,17 @@ const filters: Array<{ value: BookingFilter; label: string }> = [
 ]
 
 export function ClientPage() {
-  const { user } = useSession()
+  const { user, status } = useSession()
   const { push } = useToast()
   const [filter, setFilter] = useState<BookingFilter>('all')
   const [toCancel, setToCancel] = useState<Booking | null>(null)
+  const [cancelReason, setCancelReason] = useState('')
   const bookings = useClientBookings(user?.role === 'CLIENT' ? user.id : undefined)
   const favorites = useFavorites(user?.role === 'CLIENT' ? user.id : undefined)
   const recommendations = useRecommendations(
     user?.role === 'CLIENT' ? user.id : undefined,
   )
-  const cancel = useCancelBooking(user?.id)
+  const cancel = useCancelBooking()
   const toggleFavorite = useToggleFavorite(user?.id)
 
   usePageTitle('Mi panel')
@@ -76,6 +79,22 @@ export function ClientPage() {
     [bookings.data],
   )
 
+  if (status === 'loading') {
+    return (
+      <div className="page">
+        <Loading label="Cargando tu panel" />
+      </div>
+    )
+  }
+
+  if (status === 'unconfigured') {
+    return <Navigate to="/ingresar" replace />
+  }
+
+  if (status === 'needs-profile') {
+    return <Navigate to="/completar-perfil?next=%2Fpanel" replace />
+  }
+
   if (!user) {
     return <Navigate to="/ingresar?next=%2Fpanel" replace />
   }
@@ -86,10 +105,17 @@ export function ClientPage() {
         <EmptyState
           icon={<UserRound size={24} />}
           title="Este panel es para clientes"
-          description="Tu cuenta es de empresa. La mesa de operación está en el panel de empresa."
+          description={
+            user.role === 'ADMIN'
+              ? 'La cuenta administrativa todavía no tiene un panel propio. El panel administrativo no está disponible en esta versión.'
+              : 'Tu cuenta es de empresa. La mesa de operación está en el panel de empresa.'
+          }
           action={
-            <Link to="/empresa" className="btn btn--primary">
-              Ir al panel de empresa
+            <Link
+              to={user.role === 'ADMIN' ? '/perfil' : '/empresa'}
+              className="btn btn--primary"
+            >
+              {user.role === 'ADMIN' ? 'Mi cuenta' : 'Ir al panel de empresa'}
             </Link>
           }
         />
@@ -108,14 +134,18 @@ export function ClientPage() {
 
   const confirmCancel = () => {
     if (!toCancel) return
-    cancel.mutate(toCancel.id, {
-      onSuccess: () => {
-        setToCancel(null)
-        push('success', 'Reserva cancelada', 'El cupo volvió a quedar disponible.')
+    cancel.mutate(
+      { bookingId: toCancel.id, reason: cancelReason.trim() || undefined },
+      {
+        onSuccess: () => {
+          setToCancel(null)
+          setCancelReason('')
+          push('success', 'Reserva cancelada', 'El cupo volvió a quedar disponible.')
+        },
+        onError: (mutationError) =>
+          push('error', 'No se pudo cancelar', errorMessage(mutationError)),
       },
-      onError: (mutationError) =>
-        push('error', 'No se pudo cancelar', errorMessage(mutationError)),
-    })
+    )
   }
 
   const removeFavorite = (eventId: string) => {
@@ -160,9 +190,9 @@ export function ClientPage() {
       ) : nextBooking?.event ? (
         <section className="next-ticket">
           <div className="next-ticket__date">
-            <strong>{formatDateParts(nextBooking.event.date).day}</strong>
-            <span>{formatDateParts(nextBooking.event.date).month}</span>
-            <small>{formatWeekday(nextBooking.event.date)}</small>
+            <strong>{formatDateParts(nextBooking.event.date, nextBooking.event.timezone).day}</strong>
+            <span>{formatDateParts(nextBooking.event.date, nextBooking.event.timezone).month}</span>
+            <small>{formatWeekday(nextBooking.event.date, nextBooking.event.timezone)}</small>
           </div>
           <div className="next-ticket__body">
             <div className="next-ticket__title-row">
@@ -171,7 +201,11 @@ export function ClientPage() {
             </div>
             <p>
               <MapPin aria-hidden="true" size={15} /> {nextBooking.event.city} ·{' '}
-              {formatDate(nextBooking.event.date, { dateStyle: 'long', timeStyle: 'short' })}
+              {formatDate(
+                nextBooking.event.date,
+                { dateStyle: 'long', timeStyle: 'short' },
+                nextBooking.event.timezone,
+              )}
             </p>
             <p className="next-ticket__meta">
               {nextBooking.quantity} {nextBooking.quantity === 1 ? 'persona' : 'personas'} ·{' '}
@@ -261,8 +295,8 @@ export function ClientPage() {
                 <div className="booking-row__date">
                   {booking.event ? (
                     <>
-                      <strong>{formatDateParts(booking.event.date).day}</strong>
-                      <span>{formatDateParts(booking.event.date).month}</span>
+                      <strong>{formatDateParts(booking.event.date, booking.event.timezone).day}</strong>
+                      <span>{formatDateParts(booking.event.date, booking.event.timezone).month}</span>
                     </>
                   ) : (
                     <strong>—</strong>
@@ -291,15 +325,22 @@ export function ClientPage() {
                   <Link to={`/tiquete/${booking.id}`} className="btn btn--outline btn--sm">
                     Ver tiquete
                   </Link>
-                  {booking.status === 'CONFIRMED' ? (
+                  {booking.status === 'CONFIRMED' && booking.can_cancel ? (
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setToCancel(booking)}
+                      onClick={() => {
+                        setCancelReason('')
+                        setToCancel(booking)
+                      }}
                       disabled={cancel.isPending}
                     >
                       Cancelar
                     </Button>
+                  ) : booking.status === 'CONFIRMED' ? (
+                    <span className="section-note">
+                      {booking.cancel_blocked_reason ?? 'Cancelación no disponible'}
+                    </span>
                   ) : null}
                   {booking.status === 'COMPLETED' && booking.event ? (
                     <Link
@@ -351,7 +392,11 @@ export function ClientPage() {
                     {event.title}
                   </Link>
                   <p>
-                    {formatDate(event.date, { dateStyle: 'medium', timeStyle: 'short' })} ·{' '}
+                    {formatDate(
+                      event.date,
+                      { dateStyle: 'medium', timeStyle: 'short' },
+                      event.timezone,
+                    )} ·{' '}
                     {event.city}
                   </p>
                 </div>
@@ -414,12 +459,29 @@ export function ClientPage() {
         tone="danger"
         loading={cancel.isPending}
         onConfirm={confirmCancel}
-        onClose={() => setToCancel(null)}
+        onClose={() => {
+          setToCancel(null)
+          setCancelReason('')
+        }}
       >
         <p className="dialog__note">
           El cupo se libera para otras personas y la empresa verá el movimiento como cancelación
           pendiente de revisión. No hay reembolso automático.
         </p>
+        <Field
+          label="Motivo (opcional)"
+          htmlFor="cancel-reason"
+          hint="Ayuda a la empresa a entender la cancelación. Máximo 500 caracteres."
+        >
+          <Textarea
+            id="cancel-reason"
+            value={cancelReason}
+            onChange={(event) => setCancelReason(event.target.value)}
+            maxLength={500}
+            rows={3}
+            placeholder="Cuéntanos brevemente por qué cancelas."
+          />
+        </Field>
       </ConfirmDialog>
     </div>
   )

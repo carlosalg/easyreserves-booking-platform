@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Copy, ExternalLink, Save } from 'lucide-react'
+import { ExternalLink, Save } from 'lucide-react'
 import { useSession } from '../state/session'
 import { useToast } from '../state/toast'
 import { useUpdateAccount } from '../hooks/community'
@@ -12,10 +12,11 @@ import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Field } from '../components/ui/Field'
 import { Input } from '../components/ui/Input'
+import { Loading } from '../components/ui/Loading'
 import { Textarea } from '../components/ui/Textarea'
 
 export function AccountProfilePage() {
-  const { user, updateSession } = useSession()
+  const { user, status, updateSession } = useSession()
   const { push } = useToast()
   const mutation = useUpdateAccount(user?.id)
   const [name, setName] = useState(user?.name ?? '')
@@ -35,6 +36,22 @@ export function AccountProfilePage() {
     setZone(user.zone ?? '')
     setShowActivity(user.show_activity)
   }, [user])
+
+  if (status === 'loading') {
+    return (
+      <div className="page">
+        <Loading label="Cargando tu perfil" />
+      </div>
+    )
+  }
+
+  if (status === 'unconfigured') {
+    return <Navigate to="/ingresar" replace />
+  }
+
+  if (status === 'needs-profile') {
+    return <Navigate to="/completar-perfil?next=%2Fperfil" replace />
+  }
 
   if (!user) {
     return <Navigate to="/ingresar?next=%2Fperfil" replace />
@@ -70,15 +87,6 @@ export function AccountProfilePage() {
     )
   }
 
-  const copyId = async () => {
-    try {
-      await navigator.clipboard.writeText(user.id)
-      push('success', 'Identificador copiado', 'Guárdalo para recuperar la sesión en este navegador.')
-    } catch {
-      push('error', 'No se pudo copiar', 'Selecciona el identificador y cópialo manualmente.')
-    }
-  }
-
   return (
     <div className="page page--profile">
       <header className="page-heading">
@@ -100,7 +108,11 @@ export function AccountProfilePage() {
           </div>
           <h2>{user.name}</h2>
           <Badge tone={user.role === 'COMPANY' ? 'cobalt' : 'ink'}>
-            {user.role === 'COMPANY' ? 'Empresa' : 'Cliente'}
+            {user.role === 'COMPANY'
+              ? 'Empresa'
+              : user.role === 'ADMIN'
+                ? 'Administración'
+                : 'Cliente'}
           </Badge>
           <p className="profile-card__location">
             {[user.city, user.department, user.country].filter(Boolean).join(', ')}
@@ -109,16 +121,9 @@ export function AccountProfilePage() {
           <Link to={`/perfiles/${user.id}`} className="text-link">
             Ver perfil público <ExternalLink aria-hidden="true" size={14} />
           </Link>
-          <div className="profile-card__id">
-            <span>Identificador de cuenta</span>
-            <code>{user.id}</code>
-            <Button variant="ghost" size="sm" onClick={copyId} icon={<Copy size={14} />}>
-              Copiar
-            </Button>
-          </div>
           <p className="profile-card__note">
-            La sesión se guarda en este navegador. No hay contraseña ni autorización real en este
-            prototipo.
+            La sesión se valida con Cognito. El identificador interno no sirve para iniciar sesión
+            ni para recuperar la cuenta.
           </p>
         </aside>
 

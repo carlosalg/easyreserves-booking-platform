@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import { ArrowLeft, Printer } from 'lucide-react'
 import { useTicket } from '../hooks/bookings'
 import { useSession } from '../state/session'
@@ -7,13 +7,44 @@ import { errorMessage } from '../lib/errors'
 import { TicketCard } from '../components/booking/TicketCard'
 import { Button } from '../components/ui/Button'
 import { ErrorState } from '../components/ui/ErrorState'
-import { Skeleton } from '../components/ui/Loading'
+import { Loading, Skeleton } from '../components/ui/Loading'
 
 export function TicketPage() {
   const { bookingId } = useParams()
-  const ticket = useTicket(bookingId)
-  const { user } = useSession()
+  const { user, status } = useSession()
+  const location = useLocation()
+  const ticket = useTicket(bookingId, status === 'authenticated' && Boolean(user))
   usePageTitle('Tiquete')
+
+  if (status === 'loading') {
+    return (
+      <div className="page">
+        <Loading label="Validando el acceso al tiquete" />
+      </div>
+    )
+  }
+
+  if (status === 'unconfigured') {
+    return <Navigate to="/ingresar" replace />
+  }
+
+  if (status === 'needs-profile') {
+    return (
+      <Navigate
+        to={`/completar-perfil?next=${encodeURIComponent(location.pathname)}`}
+        replace
+      />
+    )
+  }
+
+  if (!user) {
+    return (
+      <Navigate
+        to={`/ingresar?next=${encodeURIComponent(location.pathname)}`}
+        replace
+      />
+    )
+  }
 
   if (ticket.isLoading) {
     return (

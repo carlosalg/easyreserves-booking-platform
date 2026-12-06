@@ -28,6 +28,10 @@ frontend/dist/
 .env
 .env.*
 !.env.example
+!.env.*.example
+
+# Secretos locales de autenticación de desarrollo (generados)
+.local/
 
 # AWS SAM
 .aws-sam/
@@ -35,14 +39,26 @@ samconfig.toml
 # Archivo temporal generado desde uv.lock para empaquetar con SAM.
 backend/requirements.txt
 
+# Terraform: estado, planes y configuración local.
+.terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfvars
+!*.tfvars.example
+
+
 # Editores y sistema operativo
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Copia temporal usada durante la integración de la rama
-.foundation_backup/
 
 # Configuración privada del entorno.
 # Las exclusiones locales están en .git/info/exclude y no se publican.

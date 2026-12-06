@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useSession } from '../../state/session'
 import { initials } from '../../lib/format'
+import { Loading } from '../ui/Loading'
 import { Logo } from './Logo'
 
 const navItems = [
@@ -23,7 +24,7 @@ const navItems = [
 ]
 
 export function CompanyLayout() {
-  const { user, clearSession } = useSession()
+  const { user, status, clearSession } = useSession()
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -31,8 +32,27 @@ export function CompanyLayout() {
     setMenuOpen(false)
   }, [location.pathname])
 
+  const next = encodeURIComponent(`${location.pathname}${location.search}`)
+
+  if (status === 'loading') {
+    return (
+      <div className="company-shell">
+        <main className="company-main">
+          <Loading label="Cargando la mesa de empresa" />
+        </main>
+      </div>
+    )
+  }
+
+  if (status === 'unconfigured') {
+    return <Navigate to="/ingresar" replace />
+  }
+
+  if (status === 'needs-profile') {
+    return <Navigate to={`/completar-perfil?next=${next}`} replace />
+  }
+
   if (!user) {
-    const next = encodeURIComponent(`${location.pathname}${location.search}`)
     return <Navigate to={`/ingresar?next=${next}`} replace />
   }
 
@@ -43,12 +63,16 @@ export function CompanyLayout() {
         <div className="role-gate__panel">
           <h1>Esta mesa de trabajo es para empresas</h1>
           <p>
-            Tu cuenta es de cliente. Desde tu panel puedes gestionar reservas, tiquetes y
-            favoritos.
+            {user.role === 'ADMIN'
+              ? 'La cuenta administrativa todavía no tiene un panel propio. El panel administrativo no está disponible en esta versión.'
+              : 'Tu cuenta es de cliente. Desde tu panel puedes gestionar reservas, tiquetes y favoritos.'}
           </p>
           <div className="role-gate__actions">
-            <Link to="/panel" className="btn btn--primary">
-              Ir a mi panel
+            <Link
+              to={user.role === 'CLIENT' ? '/panel' : '/perfil'}
+              className="btn btn--primary"
+            >
+              {user.role === 'CLIENT' ? 'Ir a mi panel' : 'Mi cuenta'}
             </Link>
             <Link to="/" className="btn btn--outline">
               Volver al inicio

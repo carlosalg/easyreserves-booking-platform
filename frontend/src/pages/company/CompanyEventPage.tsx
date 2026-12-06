@@ -11,7 +11,7 @@ import {
   useMarkAttendance,
 } from '../../hooks/company'
 import { usePageTitle } from '../../hooks/usePageTitle'
-import { formatDate, formatNumber } from '../../lib/format'
+import { formatDate, formatEventTimeZone, formatNumber } from '../../lib/format'
 import { downloadBookingsCsv } from '../../lib/csv'
 import { errorMessage } from '../../lib/errors'
 import type { Booking } from '../../lib/types'
@@ -126,8 +126,23 @@ export function CompanyEventPage() {
           </div>
           <h1>{data.title}</h1>
           <p>
-            {formatDate(data.date, { dateStyle: 'full', timeStyle: 'short' })} · {data.city}
+            {formatDate(
+              data.date,
+              { dateStyle: 'full', timeStyle: 'short' },
+              data.timezone,
+            )}{' '}
+            · {data.city}
             {data.zone ? `, ${data.zone}` : ''}
+            {' · '}
+            {data.ends_at
+              ? `Finaliza ${formatDate(
+                  data.ends_at,
+                  { dateStyle: 'full', timeStyle: 'short' },
+                  data.timezone,
+                )}`
+              : 'Finalización no definida'}
+            {' · '}
+            {formatEventTimeZone(data.timezone)}
           </p>
           <div className="company-event-head__actions">
             <Link to={`/eventos/${data.id}`} className="btn btn--outline btn--sm">

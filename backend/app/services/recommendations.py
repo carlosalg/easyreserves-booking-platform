@@ -10,7 +10,7 @@ def recommendations(customer_id: str) -> list[dict]:
     if not user or user["role"] != "CLIENT":
         raise HTTPException(status_code=403, detail="Se requiere una cuenta de cliente")
 
-    past = [b for b in bookings_repo.all() if b["customer_id"] == customer_id]
+    past = bookings_repo.list_by_customer(customer_id)
     categories: dict[str, int] = {}
     for booking in past:
         event = events_repo.get(booking["event_id"])
@@ -20,7 +20,7 @@ def recommendations(customer_id: str) -> list[dict]:
     reserved = {booking["event_id"] for booking in past}
     now = utc_now()
     candidates = []
-    for event in events_repo.all():
+    for event in events_repo.list_all():
         if event["id"] in reserved:
             continue
         if event["status"] != "PUBLISHED":

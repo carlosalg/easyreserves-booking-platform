@@ -1,9 +1,11 @@
 {
   "name": "easyreserves-frontend-tests",
   "private": true,
-  "description": "Pruebas de extremo a extremo del frontend de EasyReserves contra la API real.",
+  "description": "Pruebas locales del frontend de EasyReserves.",
   "scripts": {
-    "test": "node e2e-app.js"
+    "test": "node e2e-auth-local.js",
+    "test:auth-local": "node e2e-auth-local.js",
+    "test:unit": "node --experimental-strip-types oidc-nonce.test.mts && node --experimental-strip-types auth-request.test.mts"
   },
   "devDependencies": {
     "playwright": "^1.48.0"

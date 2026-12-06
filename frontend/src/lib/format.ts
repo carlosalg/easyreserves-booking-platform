@@ -23,25 +23,48 @@ export function formatNumber(value: number): string {
 export function formatDate(
   value: string | null | undefined,
   options: Intl.DateTimeFormatOptions = { dateStyle: 'long', timeStyle: 'short' },
+  timeZone?: string | null,
 ): string {
   if (!value) return 'Fecha por confirmar'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Fecha por confirmar'
-  return new Intl.DateTimeFormat('es-CO', options).format(date)
+  const zone = timeZone === null ? 'UTC' : timeZone
+  try {
+    return new Intl.DateTimeFormat('es-CO', {
+      ...options,
+      ...(zone ? { timeZone: zone } : {}),
+    }).format(date)
+  } catch {
+    return new Intl.DateTimeFormat('es-CO', options).format(date)
+  }
 }
 
 export function formatDateShort(value: string | null | undefined): string {
   return formatDate(value, { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-export function formatWeekday(value: string | null | undefined): string {
+export function formatWeekday(
+  value: string | null | undefined,
+  timeZone?: string | null,
+): string {
   if (!value) return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return new Intl.DateTimeFormat('es-CO', { weekday: 'long' }).format(date)
+  const zone = timeZone === null ? 'UTC' : timeZone
+  try {
+    return new Intl.DateTimeFormat('es-CO', {
+      weekday: 'long',
+      ...(zone ? { timeZone: zone } : {}),
+    }).format(date)
+  } catch {
+    return new Intl.DateTimeFormat('es-CO', { weekday: 'long' }).format(date)
+  }
 }
 
-export function formatDateParts(value: string | null | undefined): {
+export function formatDateParts(
+  value: string | null | undefined,
+  timeZone?: string | null,
+): {
   day: string
   month: string
   weekday: string
@@ -50,27 +73,66 @@ export function formatDateParts(value: string | null | undefined): {
   if (!value) return { day: '—', month: '—', weekday: '—', time: '' }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return { day: '—', month: '—', weekday: '—', time: '' }
-  const day = new Intl.DateTimeFormat('es-CO', { day: '2-digit' }).format(date)
-  const month = new Intl.DateTimeFormat('es-CO', { month: 'short' })
-    .format(date)
-    .replace('.', '')
-    .toUpperCase()
-  const weekday = new Intl.DateTimeFormat('es-CO', { weekday: 'short' })
-    .format(date)
-    .replace('.', '')
-  const time = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit' }).format(
-    date,
-  )
-  return { day, month, weekday, time }
+  const zone = timeZone === null ? 'UTC' : timeZone
+  try {
+    const day = new Intl.DateTimeFormat('es-CO', {
+      day: '2-digit',
+      ...(zone ? { timeZone: zone } : {}),
+    }).format(date)
+    const month = new Intl.DateTimeFormat('es-CO', {
+      month: 'short',
+      ...(zone ? { timeZone: zone } : {}),
+    })
+      .format(date)
+      .replace('.', '')
+      .toUpperCase()
+    const weekday = new Intl.DateTimeFormat('es-CO', {
+      weekday: 'short',
+      ...(zone ? { timeZone: zone } : {}),
+    })
+      .format(date)
+      .replace('.', '')
+    const time = new Intl.DateTimeFormat('es-CO', {
+      hour: '2-digit',
+      minute: '2-digit',
+      ...(zone ? { timeZone: zone } : {}),
+    }).format(date)
+    return { day, month, weekday, time }
+  } catch {
+    return formatDateParts(value)
+  }
 }
 
-export function daysUntil(value: string): number {
+export function formatEventTimeZone(timezone?: string | null): string {
+  return timezone ?? 'Zona horaria no definida (UTC)'
+}
+
+function calendarDay(date: Date, timeZone?: string | null): number {
+  if (timeZone === undefined) {
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+  }
+  const zone = timeZone === null ? 'UTC' : timeZone
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date)
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+    return Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day))
+  } catch {
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+  }
+}
+
+export function daysUntil(value: string, timeZone?: string | null): number {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 0
-  const today = new Date()
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  const target = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  return Math.round((target.getTime() - start.getTime()) / 86_400_000)
+  return Math.round(
+    (calendarDay(date, timeZone) - calendarDay(new Date(), timeZone)) /
+      86_400_000,
+  )
 }
 
 export function isUpcoming(value: string): boolean {
