@@ -142,7 +142,9 @@ jobs:
         run: pip install "aws-sam-cli==${{ env.SAM_CLI_VERSION }}"
 
       - name: Validate SAM template
-        run: sam validate --template infrastructure/template.yaml
+        env:
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: sam validate --region us-east-1 --template infrastructure/template.yaml
 
   dependency-review:
     name: Dependency review

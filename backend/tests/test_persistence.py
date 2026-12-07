@@ -314,6 +314,8 @@ def test_persistence_settings_reject_sqlite_outside_local():
             environment="production",
             auth_provider="cognito",
             persistence_provider="sqlite",
+            notification_provider="aws",
+            metrics_provider="cloudwatch",
             **cognito,
         ).validate()
     Settings(
@@ -322,6 +324,8 @@ def test_persistence_settings_reject_sqlite_outside_local():
         persistence_provider="dynamodb",
         dynamodb_table_name="easyreserves",
         aws_region="us-east-1",
+        notification_provider="aws",
+        metrics_provider="cloudwatch",
         **cognito,
     ).validate()
 

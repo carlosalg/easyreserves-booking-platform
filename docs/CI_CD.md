@@ -97,6 +97,10 @@ sobre `iac/`.
 Solo en pull requests. Usa `actions/dependency-review-action@v4` y falla con
 severidad `high`. No ejecuta código del proyecto ni accede a AWS.
 
+Requiere Dependency Graph habilitado en **Settings > Code security and analysis**.
+Si no está disponible, el job falla y debe habilitarse manualmente; no se omite
+el control.
+
 ### `e2e`
 
 - Solo en `pull_request` y `push`; se omite cuando CI es invocado por el deploy.
