@@ -1,0 +1,396 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: EasyReserves API serverless con Cognito, DynamoDB y Lambda
+
+Parameters:
+  AppEnvironment:
+    Type: String
+    Default: staging
+    AllowedValues: [local, staging, production]
+    Description: Entorno lógico de AWS. El desarrollo local no usa esta plantilla.
+  FrontendOrigin:
+    Type: String
+    Default: http://127.0.0.1:5173
+    Description: Origen permitido por CORS. En producción debe ser el dominio real.
+  CognitoCallbackUrl:
+    Type: String
+    Default: http://127.0.0.1:5173/auth/callback
+    Description: URL de retorno del flujo OAuth de Cognito.
+  CognitoLogoutUrl:
+    Type: String
+    Default: http://127.0.0.1:5173/
+    Description: URL de cierre de sesión del Hosted UI.
+  CognitoDomainPrefix:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: '^[a-z0-9-]+$'
+    Description: Prefijo único del dominio de Cognito. Debe ser único en la región.
+  LogRetentionInDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 90, 365]
+    Description: Retención de los logs de la función Lambda.
+  CognitoDeletionProtection:
+    Type: String
+    Default: ACTIVE
+    AllowedValues: [ACTIVE, INACTIVE]
+    Description: Protección contra eliminación accidental del User Pool.
+  GoogleClientId:
+    Type: String
+    Default: ""
+    Description: Client ID del OAuth client de Google para Cognito. Opcional.
+  GoogleClientSecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: >-
+      Client Secret del OAuth client de Google. Debe provenir de un secreto
+      del entorno de despliegue; nunca se versiona en el repositorio.
+
+Conditions:
+  GoogleConfigured: !And
+    - !Not [!Equals [!Ref GoogleClientId, ""]]
+    - !Not [!Equals [!Ref GoogleClientSecret, ""]]
+  GoogleNotConfigured: !Or
+    - !Equals [!Ref GoogleClientId, ""]
+    - !Equals [!Ref GoogleClientSecret, ""]
+
+Rules:
+  GoogleCredentialsPair:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref GoogleClientId, ""]
+            - !Equals [!Ref GoogleClientSecret, ""]
+          - !And
+            - !Not [!Equals [!Ref GoogleClientId, ""]]
+            - !Not [!Equals [!Ref GoogleClientSecret, ""]]
+        AssertDescription: >-
+          GoogleClientId y GoogleClientSecret deben configurarse juntos o
+          dejarse ambos vacíos.
+
+Globals:
+  Function:
+    Runtime: python3.11
+    Timeout: 15
+    MemorySize: 256
+
+Resources:
+  CognitoUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "easyreserves-${AppEnvironment}"
+      DeletionProtection: !Ref CognitoDeletionProtection
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+          TemporaryPasswordValidityDays: 1
+
+  GoogleIdentityProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: GoogleConfigured
+    Properties:
+      UserPoolId: !Ref CognitoUserPool
+      ProviderName: Google
+      ProviderType: Google
+      ProviderDetails:
+        client_id: !Ref GoogleClientId
+        client_secret: !Ref GoogleClientSecret
+        authorize_scopes: "openid email profile"
+      AttributeMapping:
+        email: email
+        email_verified: email_verified
+        name: name
+        given_name: given_name
+        family_name: family_name
+        picture: picture
+
+  CognitoUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: GoogleNotConfigured
+    Properties:
+      ClientName: !Sub "easyreserves-web-${AppEnvironment}"
+      UserPoolId: !Ref CognitoUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - profile
+      CallbackURLs:
+        - !Ref CognitoCallbackUrl
+      LogoutURLs:
+        - !Ref CognitoLogoutUrl
+      SupportedIdentityProviders:
+        - COGNITO
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  CognitoUserPoolClientGoogle:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: GoogleConfigured
+    DependsOn: GoogleIdentityProvider
+    Properties:
+      ClientName: !Sub "easyreserves-web-google-${AppEnvironment}"
+      UserPoolId: !Ref CognitoUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - profile
+      CallbackURLs:
+        - !Ref CognitoCallbackUrl
+      LogoutURLs:
+        - !Ref CognitoLogoutUrl
+      SupportedIdentityProviders:
+        - COGNITO
+        - Google
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  CognitoUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref CognitoUserPool
+
+  ClientGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: CLIENT
+      UserPoolId: !Ref CognitoUserPool
+      Precedence: 30
+      Description: Clientes que reservan eventos.
+
+  CompanyGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: COMPANY
+      UserPoolId: !Ref CognitoUserPool
+      Precedence: 20
+      Description: Empresas que organizan eventos.
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: ADMIN
+      UserPoolId: !Ref CognitoUserPool
+      Precedence: 10
+      Description: Administración global. Se asigna manualmente.
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - Idempotency-Key
+          - X-Correlation-ID
+          - X-Cognito-Id-Token
+        ExposeHeaders:
+          - X-Correlation-ID
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - DELETE
+          - OPTIONS
+        MaxAge: 3600
+      Auth:
+        # El autorizador queda declarado para una futura separación de rutas.
+        # Hoy la API es un proxy único y la validación fina ocurre en FastAPI.
+        Authorizers:
+          CognitoAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPool}"
+              audience:
+                - !If
+                  - GoogleConfigured
+                  - !Ref CognitoUserPoolClientGoogle
+                  - !Ref CognitoUserPoolClient
+
+  PersistenceTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "easyreserves-${AppEnvironment}"
+      BillingMode: PAY_PER_REQUEST
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: gsi1pk
+          AttributeType: S
+        - AttributeName: gsi1sk
+          AttributeType: S
+        - AttributeName: gsi2pk
+          AttributeType: S
+        - AttributeName: gsi2sk
+          AttributeType: S
+        - AttributeName: gsi3pk
+          AttributeType: S
+        - AttributeName: gsi3sk
+          AttributeType: S
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: gsi1pk
+              KeyType: HASH
+            - AttributeName: gsi1sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: gsi2pk
+              KeyType: HASH
+            - AttributeName: gsi2sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI3
+          KeySchema:
+            - AttributeName: gsi3pk
+              KeyType: HASH
+            - AttributeName: gsi3sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      DeletionProtectionEnabled: true
+      Tags:
+        - Key: Application
+          Value: EasyReserves
+        - Key: Environment
+          Value: !Ref AppEnvironment
+
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/easyreserves-api-${AppEnvironment}"
+      RetentionInDays: !Ref LogRetentionInDays
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiFunctionLogGroup
+    Properties:
+      CodeUri: ../backend/
+      Handler: app.main.handler
+      FunctionName: !Sub "easyreserves-api-${AppEnvironment}"
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:ConditionCheckItem
+                - dynamodb:DescribeTable
+                - dynamodb:TransactWriteItems
+              Resource:
+                - !GetAtt PersistenceTable.Arn
+                - !Sub "${PersistenceTable.Arn}/index/*"
+      Environment:
+        Variables:
+          APP_ENV: !Ref AppEnvironment
+          AUTH_PROVIDER: cognito
+          FRONTEND_ORIGINS: !Ref FrontendOrigin
+          PERSISTENCE_PROVIDER: dynamodb
+          DYNAMODB_TABLE_NAME: !Ref PersistenceTable
+          COGNITO_REGION: !Ref AWS::Region
+          COGNITO_USER_POOL_ID: !Ref CognitoUserPool
+          COGNITO_APP_CLIENT_ID: !If
+            - GoogleConfigured
+            - !Ref CognitoUserPoolClientGoogle
+            - !Ref CognitoUserPoolClient
+          COGNITO_REQUIRED_SCOPES: openid
+          COGNITO_DOMAIN: !Sub "${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+          COGNITO_REDIRECT_URI: !Ref CognitoCallbackUrl
+          LOG_LEVEL: INFO
+          LOG_FORMAT: json
+          METRICS_PROVIDER: cloudwatch
+          METRICS_ENABLED: "true"
+          HEALTH_CHECK_ENABLED: "true"
+          HEALTH_CHECK_TIMEOUT_SECONDS: "2"
+          CLOUDWATCH_ENABLED: "false"
+          CLOUDWATCH_NAMESPACE: EasyReserves
+          SERVICE_NAME: easyreserves-api
+          NOTIFICATION_PROVIDER: aws
+          NOTIFICATION_AWS_ENABLED: "false"
+          COGNITO_LOGOUT_URI: !Ref CognitoLogoutUrl
+      Events:
+        Proxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /{proxy+}
+            Method: ANY
+
+Outputs:
+  ApiUrl:
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com"
+  UserPoolId:
+    Value: !Ref CognitoUserPool
+  UserPoolClientId:
+    Value: !If
+      - GoogleConfigured
+      - !Ref CognitoUserPoolClientGoogle
+      - !Ref CognitoUserPoolClient
+  CognitoDomain:
+    Value: !Sub "${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+  CognitoIssuer:
+    Value: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPool}"
+  PersistenceTableName:
+    Value: !Ref PersistenceTable
