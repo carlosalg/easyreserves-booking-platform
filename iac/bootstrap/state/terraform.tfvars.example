@@ -1,0 +1,4 @@
+aws_region        = "us-east-1"
+environment       = "shared"
+state_bucket_name = "easyreserves-terraform-state"
+lock_table_name   = "easyreserves-terraform-locks"

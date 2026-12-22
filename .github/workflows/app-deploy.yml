@@ -1,0 +1,134 @@
+name: Deploy (manual, disabled by default)
+
+# No se ejecuta por push ni pull_request.
+# La aprobación de production debe configurarse como protección del
+# GitHub Environment "production"; no es una variable del workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Ambiente destino
+        type: choice
+        required: true
+        default: staging
+        options:
+          - staging
+          - production
+      deploy:
+        description: Confirmar que se desea ejecutar el despliegue
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI before deployment
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    needs: ci
+    if: ${{ inputs.deploy == true }}
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      SAM_ARTIFACT_BUCKET: ${{ vars.SAM_ARTIFACT_BUCKET }}
+      FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN }}
+      COGNITO_CALLBACK_URL: ${{ vars.COGNITO_CALLBACK_URL }}
+      COGNITO_LOGOUT_URL: ${{ vars.COGNITO_LOGOUT_URL }}
+      COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
+      LOG_RETENTION_IN_DAYS: ${{ vars.LOG_RETENTION_IN_DAYS }}
+      COGNITO_DELETION_PROTECTION: ${{ vars.COGNITO_DELETION_PROTECTION }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate required repository variables
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            AWS_REGION
+            AWS_DEPLOY_ROLE_ARN
+            SAM_ARTIFACT_BUCKET
+            FRONTEND_ORIGIN
+            COGNITO_CALLBACK_URL
+            COGNITO_LOGOUT_URL
+            COGNITO_DOMAIN_PREFIX
+            LOG_RETENTION_IN_DAYS
+            COGNITO_DELETION_PROTECTION
+          )
+          for name in "${required[@]}"; do
+            if [ -z "${!name:-}" ]; then
+              echo "Falta la variable de entorno $name."
+              exit 1
+            fi
+          done
+          if [ -n "${GOOGLE_CLIENT_ID:-}" ] || [ -n "${GOOGLE_CLIENT_SECRET:-}" ]; then
+            if [ -z "${GOOGLE_CLIENT_ID:-}" ] || [ -z "${GOOGLE_CLIENT_SECRET:-}" ]; then
+              echo "Google requiere GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET juntos."
+              exit 1
+            fi
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install SAM CLI
+        run: pip install "aws-sam-cli==1.120.0"
+
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: easyreserves-${{ inputs.environment }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build SAM application
+        run: sam build --template-file infrastructure/template.yaml
+
+      - name: Deploy SAM application
+        shell: bash
+        run: |
+          set -euo pipefail
+          google_params=()
+          if [ -n "${GOOGLE_CLIENT_ID:-}" ]; then
+            google_params=(
+              "GoogleClientId=${GOOGLE_CLIENT_ID}"
+              "GoogleClientSecret=${GOOGLE_CLIENT_SECRET}"
+            )
+          fi
+          sam deploy \
+            --template-file .aws-sam/build/template.yaml \
+            --stack-name "easyreserves-${TARGET_ENV}" \
+            --s3-bucket "${SAM_ARTIFACT_BUCKET}" \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              "AppEnvironment=${TARGET_ENV}" \
+              "FrontendOrigin=${FRONTEND_ORIGIN}" \
+              "CognitoCallbackUrl=${COGNITO_CALLBACK_URL}" \
+              "CognitoLogoutUrl=${COGNITO_LOGOUT_URL}" \
+              "CognitoDomainPrefix=${COGNITO_DOMAIN_PREFIX}" \
+              "LogRetentionInDays=${LOG_RETENTION_IN_DAYS}" \
+              "CognitoDeletionProtection=${COGNITO_DELETION_PROTECTION}" \
+              "${google_params[@]}"

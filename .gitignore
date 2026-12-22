@@ -1,0 +1,70 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# uv y cachés locales
+.cache/
+.uv-cache/
+
+# Node.js
+node_modules/
+package-lock.json
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+playwright-report/
+test-results/
+frontend/tests/debug.log
+frontend/dist/
+*.tsbuildinfo
+
+# Entorno
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Secretos locales de autenticación de desarrollo (generados)
+.local/
+
+# AWS SAM
+.aws-sam/
+samconfig.toml
+# Archivo temporal generado desde uv.lock para empaquetar con SAM.
+backend/requirements.txt
+
+# Terraform: estado, planes y configuración local.
+.terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfvars
+!*.tfvars.example
+
+
+# Editores y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Configuración privada del entorno.
+# Las exclusiones locales están en .git/info/exclude y no se publican.
+
+# Store local de pnpm
+.pnpm-store/
+
+# Caché de Vite
+frontend/.vite/
